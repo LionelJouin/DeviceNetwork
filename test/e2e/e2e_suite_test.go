@@ -42,6 +42,10 @@ var (
 	hostDeviceInterfaceName string
 )
 
+// testImage is the container image of the Pods created by the specs.
+// renovate: datasource=docker depName=alpine
+const testImage = "alpine:3.24.4"
+
 func init() {
 	flag.StringVar(&macvlanNodeName, "e2e.macvlan-node-name", "", "Node with the interface to create macvlans on (required for macvlan tests)")
 	flag.StringVar(&macvlanInterfaceName, "e2e.macvlan-interface-name", "", "Host interface name to create macvlans on (required for macvlan tests)")

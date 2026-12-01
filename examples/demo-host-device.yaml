@@ -39,7 +39,7 @@ spec:
         effect: NoExecute
       containers:
       - name: alpine
-        image: alpine:latest
+        image: alpine:3.24.4
         imagePullPolicy: IfNotPresent
         command:
         - sleep

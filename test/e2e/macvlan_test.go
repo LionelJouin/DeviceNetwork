@@ -191,7 +191,7 @@ var _ = Describe("Macvlan", func() {
 				Containers: []v1.Container{
 					{
 						Name:            containerName,
-						Image:           "alpine:latest",
+						Image:           testImage,
 						ImagePullPolicy: v1.PullIfNotPresent,
 						Command:         []string{"sleep", "infinity"},
 					},

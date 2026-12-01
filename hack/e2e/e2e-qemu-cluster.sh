@@ -35,9 +35,13 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 E2E_DIR="${E2E_DIR:-${PROJECT_DIR}/_output/e2e}"
-ALPINE_VERSION="${ALPINE_VERSION:-3.21}"
-ALPINE_RELEASE="${ALPINE_RELEASE:-3.21.6}"
-K3S_VERSION="${K3S_VERSION:-v1.36.3+k3s1}"
+# Alpine release of the VM. Its cloud image, its package repositories and the
+# container building the ionic modules all follow it.
+# renovate: datasource=docker depName=alpine
+ALPINE_RELEASE="${ALPINE_RELEASE:-3.24.4}"
+ALPINE_VERSION="${ALPINE_RELEASE%.*}"
+# renovate: datasource=github-releases depName=k3s-io/k3s
+K3S_VERSION="${K3S_VERSION:-v1.37.2+k3s1}"
 VM_MEMORY="${VM_MEMORY:-4096}"
 VM_CPUS="${VM_CPUS:-4}"
 SSH_PORT="${SSH_PORT:-2222}"
@@ -47,26 +51,28 @@ IGB_COUNT="${IGB_COUNT:-2}"
 IGB_PLAIN_COUNT="${IGB_PLAIN_COUNT:-2}"
 VIRTIO_NET_COUNT="${VIRTIO_NET_COUNT:-2}"
 SRIOV_VF_COUNT="${SRIOV_VF_COUNT:-4}"
-# Kernel package to install in the VM. Defaults to linux-stable (7.1.x) from the
-# Alpine edge community repository. The newer kernel is required so software
-# RDMA (rxe) works inside network namespaces: before this, rxe's UDP socket
-# lived only in init_net, so an rxe link created in another netns failed. Fixed
-# by commit f1327abd6abe ("RDMA/rxe: Support RDMA link creation and destruction
-# per net namespace"), merged in 7.1. See https://lwn.net/Articles/1061946/.
-# Alpine 3.21's default LTS kernel is too old. This override can be dropped once
-# Alpine ships a default kernel that includes the fix.
-KERNEL_PKG="${KERNEL_PKG:-linux-stable@edgecomm}"
+# Kernel package to install in the VM, from the Alpine community repository:
+# linux-stable instead of the cloud image's default LTS kernel. A kernel >= 7.1
+# is required so software RDMA (rxe) works inside network namespaces: before
+# this, rxe's UDP socket lived only in init_net, so an rxe link created in
+# another netns failed. Fixed by commit f1327abd6abe ("RDMA/rxe: Support RDMA
+# link creation and destruction per net namespace"), merged in 7.1. See
+# https://lwn.net/Articles/1061946/. This override can be dropped once Alpine
+# ships a default kernel that includes the fix.
+KERNEL_PKG="${KERNEL_PKG:-linux-stable}"
 # The VM gets an emulated AMD Pensando ionic NIC served by rocm-ernic
 # (https://github.com/ROCm/rocm-ernic) over vfio-user. Unlike Soft-RoCE, its RDMA
 # device hangs off the same PCI device as its netdev, like a hardware RDMA NIC.
-# rocm-ernic only publishes a moving "nightly" release, so the server is
-# downloaded once (checked against the release's SHA256SUMS) and then reused
-# from _output/bin; delete that file to pick up a newer build.
+# rocm-ernic only publishes a moving "nightly" release, whose packages are named
+# after the commit they were built from. ERNIC_COMMIT pins that build: when a
+# newer nightly replaces it, the download fails until the pin is updated.
 # Alpine's kernel does not ship the ionic drivers, so they are built in an
-# alpine:edge container from the upstream sources matching the VM kernel
-# (>= 6.18).
+# alpine container from the upstream sources matching the VM kernel (>= 6.18).
+# renovate: datasource=git-refs depName=ROCm/rocm-ernic packageName=https://github.com/ROCm/rocm-ernic branch=nightly
+ERNIC_COMMIT="bd902345b0f8f3863f535a0a09da9f21ce744737"
 ERNIC_RELEASE_URL="https://github.com/ROCm/rocm-ernic/releases/download/nightly"
-ERNIC_BIN="${PROJECT_DIR}/_output/bin/rocm-ernic"
+ERNIC_DIR="${PROJECT_DIR}/_output/rocm-ernic/${ERNIC_COMMIT:0:7}"
+ERNIC_BIN="${ERNIC_DIR}/bin/rocm-ernic"
 
 VM_IMAGE="${E2E_DIR}/vm.qcow2"
 SEED_ISO="${E2E_DIR}/seed.iso"
@@ -74,12 +80,12 @@ SSH_KEY="${E2E_DIR}/id_ed25519"
 QEMU_PID="${E2E_DIR}/qemu.pid"
 KUBECONFIG_PATH="${E2E_DIR}/kubeconfig"
 SERIAL_LOG="${E2E_DIR}/serial.log"
-CLOUD_IMAGE="${E2E_DIR}/alpine-cloud.qcow2"
+CLOUD_IMAGE="${E2E_DIR}/alpine-cloud-${ALPINE_RELEASE}.qcow2"
 ERNIC_SOCKET="${E2E_DIR}/ernic.sock"
 ERNIC_PID="${E2E_DIR}/ernic.pid"
 ERNIC_LOG="${E2E_DIR}/ernic.log"
 
-CLOUD_IMAGE_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/releases/cloud/nocloud_alpine-${ALPINE_RELEASE}-x86_64-bios-cloudinit-r0.qcow2"
+CLOUD_IMAGE_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/releases/cloud/alpine-${ALPINE_RELEASE}-x86_64-cloudinit-r0.qcow2"
 
 # -----------------------------------------------------------------------------
 # Helpers
@@ -145,13 +151,13 @@ scp_to() {
 
 # build_ionic_modules builds the ionic (Ethernet) and ionic_rdma drivers out of
 # tree for kernel release $1 and writes them as a tar archive to $2. The build
-# runs in an alpine:edge container, where the headers of the kernel installed
-# in the VM (KERNEL_PKG, from Alpine edge) are installable.
+# runs in a container of the same Alpine release as the VM, which provides the
+# headers of the kernel installed there (KERNEL_PKG).
 build_ionic_modules() {
     local kver="$1" out="$2"
-    local dev_pkg="${KERNEL_PKG%@*}-dev"
+    local dev_pkg="${KERNEL_PKG}-dev"
 
-    docker run --rm -i -e KVER="$kver" -e DEV_PKG="$dev_pkg" alpine:edge sh -s > "$out" <<'BUILD'
+    docker run --rm -i -e KVER="$kver" -e DEV_PKG="$dev_pkg" "alpine:${ALPINE_RELEASE}" sh -s > "$out" <<'BUILD'
 set -eu
 exec 3>&1 1>&2
 apk add --no-cache -q git build-base elfutils-dev "$DEV_PKG"
@@ -177,27 +183,29 @@ tar -C /ionic -cf - ionic.ko ionic_rdma.ko >&3
 BUILD
 }
 
-# fetch_ernic downloads the rocm-ernic server into ERNIC_BIN, unless it is
-# already there. The binary loads its bundled libvfio-user from ../lib relative
-# to itself, so both are unpacked from the release package side by side.
+# fetch_ernic downloads the rocm-ernic server built from ERNIC_COMMIT into
+# ERNIC_DIR, unless it is already there. The binary loads its bundled
+# libvfio-user from ../lib relative to itself, so both are unpacked from the
+# release package side by side.
 fetch_ernic() {
     [[ -x "$ERNIC_BIN" ]] && return 0
 
-    echo "  Downloading rocm-ernic..."
+    echo "  Downloading rocm-ernic (${ERNIC_COMMIT:0:7})..."
     local tmpdir deb
     tmpdir=$(mktemp -d)
     trap "rm -rf $tmpdir" RETURN
 
     curl -fsSL -o "$tmpdir/SHA256SUMS" "${ERNIC_RELEASE_URL}/SHA256SUMS"
-    deb=$(grep -o 'rocm-ernic_[^ ]*\.24\.04_amd64\.deb' "$tmpdir/SHA256SUMS" | head -1)
+    deb=$(grep -o "rocm-ernic_[^ ]*\\.g${ERNIC_COMMIT:0:7}\\.24\\.04_amd64\\.deb" "$tmpdir/SHA256SUMS" | head -1)
     if [[ -z "$deb" ]]; then
-        echo "ERROR: no rocm-ernic package listed in ${ERNIC_RELEASE_URL}/SHA256SUMS"
+        echo "ERROR: the rocm-ernic nightly release no longer has the build of commit ${ERNIC_COMMIT:0:7}; update ERNIC_COMMIT."
         return 1
     fi
     curl -fsSL -o "$tmpdir/$deb" "${ERNIC_RELEASE_URL}/${deb}"
     (cd "$tmpdir" && sha256sum --quiet --ignore-missing -c SHA256SUMS && ar x "$deb")
 
-    tar -xf "$tmpdir"/data.tar.* -C "${PROJECT_DIR}/_output" --strip-components=2 \
+    mkdir -p "$ERNIC_DIR"
+    tar -xf "$tmpdir"/data.tar.* -C "$ERNIC_DIR" --strip-components=2 \
         ./usr/bin/rocm-ernic ./usr/lib/x86_64-linux-gnu/rocm-ernic
 }
 
@@ -281,15 +289,13 @@ users:
 
 runcmd:
   - sed -i 's|^#\(.*community\)|\1|' /etc/apk/repositories
-  - echo "@edgemain http://dl-cdn.alpinelinux.org/alpine/edge/main" >> /etc/apk/repositories
-  - echo "@edgecomm http://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/apk/repositories
   - apk update
-  - apk add ${KERNEL_PKG} linux-firmware-none@edgemain
+  - apk add ${KERNEL_PKG} linux-firmware-none
   - |
     KVER=\$(ls /lib/modules/ | grep -v -- -virt | head -1)
     KFLAV=\${KVER##*-}
     mkinitfs "\$KVER"
-    sed -i "s/vmlinuz-virt/vmlinuz-\$KFLAV/g; s/initramfs-virt/initramfs-\$KFLAV/g" /boot/extlinux.conf
+    sed -i "s/vmlinuz-virt/vmlinuz-\$KFLAV/g; s/initramfs-virt/initramfs-\$KFLAV/g" /boot/limine/limine.conf
   - apk add --no-cache bash curl pciutils iproute2 iproute2-rdma iptables cni-plugins numactl-tools ethtool eudev rdma-core
   - setup-devd udev
   - rm -f /etc/udev/rules.d/70-persistent-net.rules
@@ -605,8 +611,7 @@ Commands:
 
 Environment variables:
   E2E_DIR          Output directory         (default: _output/e2e)
-  ALPINE_VERSION   Alpine major.minor       (default: ${ALPINE_VERSION})
-  ALPINE_RELEASE   Alpine full version      (default: ${ALPINE_RELEASE})
+  ALPINE_RELEASE   Alpine release of the VM (default: ${ALPINE_RELEASE})
   K3S_VERSION      k3s release              (default: ${K3S_VERSION})
   VM_MEMORY        VM memory in MB          (default: ${VM_MEMORY})
   VM_CPUS          VM CPU count             (default: ${VM_CPUS})

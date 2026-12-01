@@ -11,29 +11,30 @@ on:
 
 jobs:
   conformance:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - name: Checkout DeviceNetwork
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Checkout multi-network
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          repository: LionelJouin/multi-network
-          ref: podnetworkkind-init
+          repository: kubernetes-sigs/multi-network
+          # renovate: datasource=git-refs depName=kubernetes-sigs/multi-network packageName=https://github.com/kubernetes-sigs/multi-network branch=main
+          ref: bbfafc7bbe7e2a9e85853540fb217f646d770310
           path: multi-network
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build multi-network-controller image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: multi-network
           file: multi-network/build/multi-network-controller/Dockerfile
@@ -43,7 +44,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Build DeviceNetwork image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: build/Dockerfile
@@ -52,7 +53,22 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Install kind and kubectl
+        env:
+          # renovate: datasource=github-releases depName=kubernetes-sigs/kind
+          KIND_VERSION: v0.33.0
+          # renovate: datasource=github-releases depName=kubernetes/kubernetes
+          KUBECTL_VERSION: v1.37.3
+        run: |
+          curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          curl -fsSLo kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          sudo install -m 0755 kind kubectl /usr/local/bin/
+          rm kind kubectl
+
       - name: Create Kind cluster
+        env:
+          # renovate: datasource=docker depName=kindest/node
+          KIND_NODE_VERSION: v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
         run: |
           kind create cluster --config - <<EOF
           kind: Cluster
@@ -65,9 +81,9 @@ jobs:
               disable = false
           nodes:
           - role: control-plane
-            image: kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+            image: kindest/node:${KIND_NODE_VERSION}
           - role: worker
-            image: kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+            image: kindest/node:${KIND_NODE_VERSION}
           EOF
           docker exec kind-worker ip link add dummy0 type dummy && docker exec kind-worker ip link set dummy0 up
 
