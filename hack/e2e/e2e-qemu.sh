@@ -20,9 +20,12 @@
 #   hack/e2e/e2e-qemu.sh
 #
 # Prerequisites (Debian/Ubuntu):
-#   sudo apt install -y qemu-system-x86 qemu-utils genisoimage curl openssh-client
+#   sudo apt install -y qemu-system-x86 qemu-utils genisoimage curl openssh-client binutils libjson-c5
 # Prerequisites (Fedora/RHEL):
-#   sudo dnf install -y qemu-system-x86 qemu-img genisoimage curl openssh-clients
+#   sudo dnf install -y qemu-system-x86 qemu-img genisoimage curl openssh-clients binutils json-c
+# QEMU >= 10.1 and docker are also required: the VM gets an emulated RDMA NIC
+# served by rocm-ernic over vfio-user, whose guest drivers are built in a
+# container (see e2e-qemu-cluster.sh).
 # KVM support is also required (/dev/kvm); add yourself to the kvm group if needed:
 #   sudo usermod -aG kvm "$USER"  # re-login afterwards
 
@@ -46,15 +49,17 @@ check_prerequisites() {
     fi
     command -v curl &>/dev/null || missing+=("curl (curl)")
     command -v ssh &>/dev/null || missing+=("ssh (openssh-client)")
+    command -v ar &>/dev/null || missing+=("ar (binutils)")
+    command -v docker &>/dev/null || missing+=("docker")
 
     if [ ${#missing[@]} -ne 0 ]; then
         echo "ERROR: missing required tools:" >&2
         printf '  - %s\n' "${missing[@]}" >&2
         echo >&2
         echo "Install them (Debian/Ubuntu):" >&2
-        echo "  sudo apt install -y qemu-system-x86 qemu-utils genisoimage curl openssh-client" >&2
+        echo "  sudo apt install -y qemu-system-x86 qemu-utils genisoimage curl openssh-client binutils libjson-c5" >&2
         echo "Install them (Fedora/RHEL):" >&2
-        echo "  sudo dnf install -y qemu-system-x86 qemu-img genisoimage curl openssh-clients" >&2
+        echo "  sudo dnf install -y qemu-system-x86 qemu-img genisoimage curl openssh-clients binutils json-c" >&2
         exit 1
     fi
 
@@ -74,16 +79,8 @@ trap cleanup EXIT
 "$SCRIPT_DIR/e2e-qemu-cluster.sh" up
 E2E_IMAGE="$E2E_IMAGE" "$SCRIPT_DIR/e2e-qemu-cluster.sh" deploy
 
-# Tests that cannot run on the QEMU-based cluster:
-#   - "HostDevice RDMA" (test/e2e/hostdevice_rdma_test.go): requires a hardware
-#     RDMA NIC where the Ethernet and RDMA functions share a PCI device, so the
-#     RDMA device shows up under /sys/class/net/<if>/device/infiniband. QEMU can
-#     no longer emulate an RDMA HCA (pvrdma was removed in QEMU 9.1), and the
-#     software RDMA drivers (rxe, siw) register virtual devices with no PCI
-#     parent, so that sysfs path never exists here.
 KUBECONFIG=$("$SCRIPT_DIR/e2e-qemu-cluster.sh" kubeconfig) \
 go test "$PROJECT_DIR/test/e2e/..." -v -count=1 -ginkgo.v \
-    -ginkgo.skip="HostDevice RDMA" \
     --e2e.macvlan-node-name=e2e-node \
     --e2e.macvlan-interface-name="${E2E_INTERFACE:-eth1}" \
     --e2e.hostdevice-node-name=e2e-node \

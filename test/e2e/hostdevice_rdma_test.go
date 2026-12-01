@@ -43,8 +43,9 @@ var _ = Describe("HostDevice RDMA", func() {
 	)
 
 	// The interface moves into the Pod with an RDMA device bound to it, the device
-	// is unpublished while claimed (it left the host), and it is re-published as
-	// RDMA-capable once the Pod is deleted.
+	// stays published while claimed (the original device is retained in the
+	// ResourceSlice whether it is on the node or moved into a Pod), and it is
+	// still published as RDMA-capable once the Pod is deleted.
 	It("moves the interface into the Pod with a working RDMA device and restores it on deletion", func(ctx context.Context) {
 		By("creating a host-device DeviceNetwork that selects RDMA-capable interfaces")
 		deviceNetwork := &v1alpha1.DeviceNetwork{
@@ -228,20 +229,20 @@ var _ = Describe("HostDevice RDMA", func() {
 		Eventually(func(g Gomega) {
 			stdout, stderr, err := execInPod(ctx, namespace, podName, containerName,
 				[]string{"sh", "-c", fmt.Sprintf(
-					`for f in /sys/class/infiniband/*/ports/*/gid_attrs/ndevs/*; do [ "$(cat "$f" 2>/dev/null)" = %q ] && echo "$f"; done`,
+					`for f in /sys/class/infiniband/*/ports/*/gid_attrs/ndevs/*; do if [ "$(cat "$f" 2>/dev/null)" = %q ]; then echo "$f"; fi; done`,
 					ifName)})
 			g.Expect(err).NotTo(HaveOccurred(), "exec failed, stderr: %s", stderr)
 			g.Expect(strings.TrimSpace(stdout)).NotTo(BeEmpty(),
 				"no RDMA device bound to interface %s inside the pod", ifName)
 		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 
-		By("confirming the host device is unpublished while claimed")
-		// Once moved into the Pod the interface is no longer on the host, so the
-		// driver stops publishing it.
-		Eventually(func(g Gomega) {
+		By("confirming the host device stays published while claimed")
+		// A device moved into a Pod is retained in the ResourceSlice: it is only
+		// removed when it is removed from the machine itself.
+		Consistently(func(g Gomega) {
 			devices := getDevicesForNetwork(ctx, g, networkName)
-			g.Expect(devices).To(BeEmpty(), "interface %s should not be published while moved into the Pod", ifName)
-		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+			g.Expect(devices).To(HaveLen(1), "interface %s should stay published while moved into the Pod", ifName)
+		}).WithTimeout(15 * time.Second).WithPolling(2 * time.Second).Should(Succeed())
 
 		By("deleting the Pod")
 		err = kubeClient.CoreV1().Pods(namespace).Delete(ctx, podName, metav1.DeleteOptions{})
@@ -251,12 +252,12 @@ var _ = Describe("HostDevice RDMA", func() {
 			g.Expect(apierrors.IsNotFound(err)).To(BeTrue(), "pod still exists")
 		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 
-		By("verifying the interface returns to the host and is re-published as RDMA-capable")
-		// The device is re-published as RDMA-capable only if it comes back with RDMA
-		// on release; otherwise it would no longer match the rdmaCapable selector.
+		By("verifying the device is still published as RDMA-capable after Pod deletion")
+		// The device keeps matching the rdmaCapable selector only if it comes back
+		// to the host with its RDMA device on release.
 		Eventually(func(g Gomega) {
 			devices := getDevicesForNetwork(ctx, g, networkName)
-			g.Expect(devices).To(HaveLen(1), "RDMA-capable device should be re-published after Pod deletion")
+			g.Expect(devices).To(HaveLen(1), "RDMA-capable device should still be published after Pod deletion")
 		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 	})
 })

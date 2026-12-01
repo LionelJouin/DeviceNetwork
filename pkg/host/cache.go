@@ -347,6 +347,22 @@ func (dc *DeviceCache) watchDevices(ctx context.Context) {
 	}
 }
 
+// TODO: replace polling with the intended device lifecycle:
+//   - Watch the host devices for changes (netlink link events), keeping a
+//     periodic full resync as a safety net: subscriptions can drop events, and
+//     RDMA capability can change without any link event.
+//   - A device moved into a Pod is retained in the ResourceSlice. It is recorded
+//     in the ResourceClaim status data, from which the original device
+//     information can be read (e.g. to rebuild the cache after a restart). The
+//     status must be written before the device is moved.
+//   - A device removed from the machine itself is deleted from the
+//     ResourceSlice. From the host network namespace this looks the same as a
+//     move into a Pod, so it must be told apart using the prepared claims and a
+//     signal that is not namespaced (e.g. the PCI device in sysfs), which
+//     suggests identifying devices by PCI address rather than interface name.
+//
+// Today a device that leaves the host is never removed from the cache: only the
+// interfaces currently present are synced.
 func (dc *DeviceCache) pollDevices() {
 	netInfo, err := ghw.Network()
 	if err != nil {

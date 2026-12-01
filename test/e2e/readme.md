@@ -53,10 +53,3 @@ All four flags are required. Filter specs with `-ginkgo.focus=` / `-ginkgo.skip=
 `make e2e` provisions Alpine + k3s in QEMU, deploys, runs the suite, and tears
 down. See `hack/e2e/e2e-qemu-cluster.sh` for prerequisites and manual
 `up`/`deploy`/`kubeconfig`/`down` subcommands.
-
-Some specs are skipped in QEMU because it cannot emulate the required hardware:
-
-- **`HostDevice RDMA`** — needs a hardware RDMA NIC where the Ethernet and RDMA
-  functions share a PCI device. QEMU can no longer emulate an RDMA HCA (`pvrdma`
-  was removed in QEMU 9.1), and software RDMA (`rxe`, `siw`) exposes virtual
-  devices with no PCI parent, so the required sysfs topology never exists.

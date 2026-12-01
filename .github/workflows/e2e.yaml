@@ -44,7 +44,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            qemu-system-x86 qemu-utils genisoimage
+            qemu-system-x86 qemu-utils genisoimage binutils libjson-c5
 
       - name: Run e2e tests
         run: hack/e2e/e2e-qemu.sh

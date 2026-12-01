@@ -15,10 +15,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Manage a QEMU-based e2e test cluster with SR-IOV (igb) emulation.
+# Manage a QEMU-based e2e test cluster with SR-IOV (igb) emulation and an
+# emulated RDMA NIC (rocm-ernic).
 #
-# Prerequisites: qemu-system-x86_64, qemu-img, genisoimage (or mkisofs/xorriso),
-#                curl, ssh, KVM support (/dev/kvm).
+# Prerequisites: qemu-system-x86_64 (>= 10.1, for vfio-user-pci), qemu-img,
+#                genisoimage (or mkisofs/xorriso), curl, ssh, docker, ar
+#                (binutils), KVM support (/dev/kvm).
 #
 # Usage:
 #   hack/e2e/e2e-qemu-cluster.sh up          Start cluster (~2-3 min)
@@ -54,6 +56,17 @@ SRIOV_VF_COUNT="${SRIOV_VF_COUNT:-4}"
 # Alpine 3.21's default LTS kernel is too old. This override can be dropped once
 # Alpine ships a default kernel that includes the fix.
 KERNEL_PKG="${KERNEL_PKG:-linux-stable@edgecomm}"
+# The VM gets an emulated AMD Pensando ionic NIC served by rocm-ernic
+# (https://github.com/ROCm/rocm-ernic) over vfio-user. Unlike Soft-RoCE, its RDMA
+# device hangs off the same PCI device as its netdev, like a hardware RDMA NIC.
+# rocm-ernic only publishes a moving "nightly" release, so the server is
+# downloaded once (checked against the release's SHA256SUMS) and then reused
+# from _output/bin; delete that file to pick up a newer build.
+# Alpine's kernel does not ship the ionic drivers, so they are built in an
+# alpine:edge container from the upstream sources matching the VM kernel
+# (>= 6.18).
+ERNIC_RELEASE_URL="https://github.com/ROCm/rocm-ernic/releases/download/nightly"
+ERNIC_BIN="${PROJECT_DIR}/_output/bin/rocm-ernic"
 
 VM_IMAGE="${E2E_DIR}/vm.qcow2"
 SEED_ISO="${E2E_DIR}/seed.iso"
@@ -62,6 +75,9 @@ QEMU_PID="${E2E_DIR}/qemu.pid"
 KUBECONFIG_PATH="${E2E_DIR}/kubeconfig"
 SERIAL_LOG="${E2E_DIR}/serial.log"
 CLOUD_IMAGE="${E2E_DIR}/alpine-cloud.qcow2"
+ERNIC_SOCKET="${E2E_DIR}/ernic.sock"
+ERNIC_PID="${E2E_DIR}/ernic.pid"
+ERNIC_LOG="${E2E_DIR}/ernic.log"
 
 CLOUD_IMAGE_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/releases/cloud/nocloud_alpine-${ALPINE_RELEASE}-x86_64-bios-cloudinit-r0.qcow2"
 
@@ -118,10 +134,99 @@ check_running() {
     [[ -f "$QEMU_PID" ]] && kill -0 "$(cat "$QEMU_PID")" 2>/dev/null
 }
 
+scp_to() {
+    scp -q \
+        -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null \
+        -i "$SSH_KEY" \
+        -P "$SSH_PORT" \
+        "$1" "root@localhost:$2"
+}
+
+# build_ionic_modules builds the ionic (Ethernet) and ionic_rdma drivers out of
+# tree for kernel release $1 and writes them as a tar archive to $2. The build
+# runs in an alpine:edge container, where the headers of the kernel installed
+# in the VM (KERNEL_PKG, from Alpine edge) are installable.
+build_ionic_modules() {
+    local kver="$1" out="$2"
+    local dev_pkg="${KERNEL_PKG%@*}-dev"
+
+    docker run --rm -i -e KVER="$kver" -e DEV_PKG="$dev_pkg" alpine:edge sh -s > "$out" <<'BUILD'
+set -eu
+exec 3>&1 1>&2
+apk add --no-cache -q git build-base elfutils-dev "$DEV_PKG"
+if [ ! -d "/lib/modules/$KVER/build" ]; then
+    echo "ERROR: $DEV_PKG does not provide headers for $KVER (found: $(ls /lib/modules))"
+    exit 1
+fi
+git -c advice.detachedHead=false clone -q --depth 1 --filter=blob:none --sparse -b "v${KVER%%-*}" \
+    https://github.com/gregkh/linux.git /linux
+git -C /linux sparse-checkout set \
+    drivers/net/ethernet/pensando/ionic drivers/infiniband/hw/ionic
+mkdir /ionic
+cp -r /linux/drivers/net/ethernet/pensando/ionic /ionic/eth
+cp -r /linux/drivers/infiniband/hw/ionic /ionic/rdma
+cat > /ionic/Kbuild <<'KBUILD'
+ccflags-y += -I$(src)/eth -I$(src)/rdma
+obj-m += ionic.o ionic_rdma.o
+ionic-y := $(patsubst $(src)/%.c,%.o,$(wildcard $(src)/eth/*.c))
+ionic_rdma-y := $(patsubst $(src)/%.c,%.o,$(wildcard $(src)/rdma/*.c))
+KBUILD
+make -s -C "/lib/modules/$KVER/build" M=/ionic -j"$(nproc)" modules
+tar -C /ionic -cf - ionic.ko ionic_rdma.ko >&3
+BUILD
+}
+
+# fetch_ernic downloads the rocm-ernic server into ERNIC_BIN, unless it is
+# already there. The binary loads its bundled libvfio-user from ../lib relative
+# to itself, so both are unpacked from the release package side by side.
+fetch_ernic() {
+    [[ -x "$ERNIC_BIN" ]] && return 0
+
+    echo "  Downloading rocm-ernic..."
+    local tmpdir deb
+    tmpdir=$(mktemp -d)
+    trap "rm -rf $tmpdir" RETURN
+
+    curl -fsSL -o "$tmpdir/SHA256SUMS" "${ERNIC_RELEASE_URL}/SHA256SUMS"
+    deb=$(grep -o 'rocm-ernic_[^ ]*\.24\.04_amd64\.deb' "$tmpdir/SHA256SUMS" | head -1)
+    if [[ -z "$deb" ]]; then
+        echo "ERROR: no rocm-ernic package listed in ${ERNIC_RELEASE_URL}/SHA256SUMS"
+        return 1
+    fi
+    curl -fsSL -o "$tmpdir/$deb" "${ERNIC_RELEASE_URL}/${deb}"
+    (cd "$tmpdir" && sha256sum --quiet --ignore-missing -c SHA256SUMS && ar x "$deb")
+
+    tar -xf "$tmpdir"/data.tar.* -C "${PROJECT_DIR}/_output" --strip-components=2 \
+        ./usr/bin/rocm-ernic ./usr/lib/x86_64-linux-gnu/rocm-ernic
+}
+
+start_ernic() {
+    rm -f "$ERNIC_SOCKET"
+    "$ERNIC_BIN" --socket "$ERNIC_SOCKET" --backend loopback \
+        --log-level info --log-file "$ERNIC_LOG" &
+    echo $! > "$ERNIC_PID"
+    local i
+    for i in $(seq 1 50); do
+        [[ -S "$ERNIC_SOCKET" ]] && return 0
+        sleep 0.1
+    done
+    echo "ERROR: rocm-ernic did not create ${ERNIC_SOCKET} (see ${ERNIC_LOG})"
+    return 1
+}
+
+stop_ernic() {
+    if [[ -f "$ERNIC_PID" ]]; then
+        kill "$(cat "$ERNIC_PID")" 2>/dev/null || true
+        rm -f "$ERNIC_PID" "$ERNIC_SOCKET"
+    fi
+}
+
 make_seed_iso() {
     local tmpdir
     tmpdir=$(mktemp -d)
     trap "rm -rf $tmpdir" RETURN
+
 
     local ssh_pubkey
     ssh_pubkey=$(cat "${SSH_KEY}.pub")
@@ -166,6 +271,7 @@ write_files:
     content: |
       SUBSYSTEM=="net", ACTION=="add", ATTR{type}=="1", DRIVERS=="igb", PROGRAM="/usr/lib/udev/net-name-pci.sh %k", NAME="%c"
       SUBSYSTEM=="net", ACTION=="add", ATTR{type}=="1", DRIVERS=="igbvf", PROGRAM="/usr/lib/udev/net-name-pci.sh %k", NAME="%c"
+      SUBSYSTEM=="net", ACTION=="add", ATTR{type}=="1", DRIVERS=="ionic", PROGRAM="/usr/lib/udev/net-name-pci.sh %k", NAME="%c"
 
 users:
   - name: root
@@ -190,6 +296,10 @@ runcmd:
   - rc-update add cgroups default
   - rc-service cgroups start || true
   - printf 'igb\nigbvf\nbr_netfilter\nrdma_rxe\n' >> /etc/modules
+  # Exclusive RDMA network namespace mode, required to move an RDMA device into
+  # a Pod. It can only be chosen before any other network namespace exists.
+  - echo 'options ib_core netns_mode=0' > /etc/modprobe.d/ib_core.conf
+  - printf 'ionic\nionic_rdma\n' >> /etc/modules
   - mount --make-rshared /
   - printf '#!/sbin/openrc-run\ncommand="/bin/mount"\ncommand_args="--make-rshared /"\n' > /etc/init.d/shared-mount
   - chmod +x /etc/init.d/shared-mount
@@ -230,8 +340,9 @@ launch_qemu() {
         -cpu host
         -m "$VM_MEMORY"
         -smp "${VM_CPUS},sockets=2,cores=${cpus_per_node},threads=1"
-        -object "memory-backend-ram,id=mem0,size=${mem_per_node}M"
-        -object "memory-backend-ram,id=mem1,size=${mem_per_node}M"
+        # vfio-user needs the guest memory to be shared with rocm-ernic.
+        -object "memory-backend-memfd,share=on,id=mem0,size=${mem_per_node}M"
+        -object "memory-backend-memfd,share=on,id=mem1,size=${mem_per_node}M"
         -numa "node,nodeid=0,cpus=0-$(( cpus_per_node - 1 )),memdev=mem0"
         -numa "node,nodeid=1,cpus=${cpus_per_node}-$(( VM_CPUS - 1 )),memdev=mem1"
         -device "pxb-pcie,id=pci_numa0,bus_nr=16,bus=pcie.0,numa_node=0"
@@ -272,6 +383,12 @@ launch_qemu() {
         )
     done
 
+    # Emulated ionic RDMA NIC, served by rocm-ernic.
+    qemu_args+=(
+        -device "pcie-root-port,id=rp_ernic,bus=pci_numa0,chassis=$(( nic_idx + 1 ))"
+        -device "{\"driver\":\"vfio-user-pci\",\"id\":\"ernic0\",\"bus\":\"rp_ernic\",\"socket\":{\"type\":\"unix\",\"path\":\"${ERNIC_SOCKET}\"}}"
+    )
+
     qemu_args+=("${extra_args[@]}")
 
     "${qemu_args[@]}" &
@@ -291,6 +408,12 @@ cmd_up() {
     echo "=== Starting e2e cluster ==="
     mkdir -p "$E2E_DIR"
 
+    if ! qemu-system-x86_64 -device help 2>/dev/null | grep -q '"vfio-user-pci"'; then
+        echo "ERROR: this QEMU has no vfio-user-pci device (QEMU >= 10.1 is required)."
+        return 1
+    fi
+    fetch_ernic
+
     if [[ ! -f "$SSH_KEY" ]]; then
         ssh-keygen -t ed25519 -f "$SSH_KEY" -N "" -q
         echo "  Generated SSH key."
@@ -306,6 +429,9 @@ cmd_up() {
     qemu-img resize -q "$VM_IMAGE" 10G
 
     make_seed_iso
+
+    echo "  Starting rocm-ernic (emulated ionic RDMA NIC)..."
+    start_ernic
 
     echo "  Booting VM (provisioning takes ~2-3 min on first run)..."
     launch_qemu "$VM_IMAGE" \
@@ -324,6 +450,16 @@ cmd_up() {
         fi
         sleep 5
     done
+
+    local kver
+    kver=$(ssh_cmd "ls /lib/modules/ | grep -v -- -virt | head -1")
+    local modules_tar="${E2E_DIR}/ionic-modules-${kver}.tar"
+    if [[ ! -s "$modules_tar" ]]; then
+        echo "  Building ionic and ionic_rdma modules for ${kver}..."
+        build_ionic_modules "$kver" "$modules_tar" || { rm -f "$modules_tar"; cmd_down; return 1; }
+    fi
+    scp_to "$modules_tar" /tmp/ionic-modules.tar
+    ssh_cmd "mkdir -p /lib/modules/${kver}/updates && tar -C /lib/modules/${kver}/updates -xf /tmp/ionic-modules.tar && depmod ${kver}"
 
     echo "  Rebooting into ${KERNEL_PKG} kernel..."
     ssh_cmd "reboot" || true
@@ -362,6 +498,17 @@ cmd_up() {
         echo "  WARNING: no SR-IOV VF found to bind an RDMA link to, skipping"
     fi
 
+    echo "  Emulated ionic RDMA NIC (rocm-ernic):"
+    local ionic_devs
+    ionic_devs=$(ssh_cmd "ls -d /sys/bus/pci/drivers/ionic/0000:*/net/* /sys/bus/pci/drivers/ionic/0000:*/infiniband/*" 2>/dev/null || true)
+    if [[ "$ionic_devs" != */net/* || "$ionic_devs" != */infiniband/* ]]; then
+        echo "ERROR: the ionic netdev and RDMA device did not come up in the VM"
+        ssh_cmd "dmesg | grep -i ionic" || true
+        cmd_down
+        return 1
+    fi
+    echo "$ionic_devs" | sed 's/^/    /'
+
     scp_from "/etc/rancher/k3s/k3s.yaml" "$KUBECONFIG_PATH"
     sed -i "s|127.0.0.1:6443|127.0.0.1:${API_PORT}|g" "$KUBECONFIG_PATH"
 
@@ -388,6 +535,7 @@ cmd_down() {
         fi
         rm -f "$QEMU_PID"
     fi
+    stop_ernic
     rm -f "$VM_IMAGE" "$SEED_ISO"
     echo "Cluster stopped."
 }
@@ -447,7 +595,8 @@ Usage: $0 <command>
 
 Commands:
   up          Start cluster with Alpine + k3s + igb SR-IOV NICs + a Soft-RoCE
-              (rdma_rxe) RDMA link on one of the SR-IOV VFs (~2-3 min)
+              (rdma_rxe) RDMA link on one of the SR-IOV VFs + an emulated
+              ionic RDMA NIC served by rocm-ernic (~2-3 min)
   down        Stop cluster and remove VM disk
   ssh [cmd]   SSH into the VM (optionally run a command)
   kubeconfig  Print kubeconfig file path
