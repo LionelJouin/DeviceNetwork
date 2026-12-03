@@ -88,13 +88,21 @@ spec:
                         This field is required and must reference at least one DeviceSelector.
                         A DeviceSelector cannot be referenced multiple times by the same DeviceConfiguration.
                       items:
+                        maxLength: 63
+                        minLength: 1
                         type: string
+                      maxItems: 4
+                      minItems: 1
                       type: array
+                      x-kubernetes-list-type: set
                     deviceType:
                       description: |-
                         DeviceType defines how the selected network device
                         will be configured in the Pod.
                         If not specified, the default value is "HostDevice".
+                      enum:
+                      - HostDevice
+                      - Macvlan
                       type: string
                     hostDevice:
                       description: |-
@@ -110,18 +118,38 @@ spec:
                           description: |-
                             Mode is the mode of the created Macvlan interface. If not specified,
                              the default value is "bridge".
+                          enum:
+                          - private
+                          - vepa
+                          - bridge
+                          - passthru
+                          - source
                           type: string
                       type: object
                     name:
                       description: |-
                         Name is an identifier for this configuration.
                         It can be used to reference this configuration from other resources.
+                      maxLength: 63
+                      minLength: 1
                       type: string
                   required:
                   - deviceSelectors
                   - name
                   type: object
+                  x-kubernetes-validations:
+                  - message: macvlan can only be set when deviceType is Macvlan
+                    rule: '!has(self.macvlan) || (has(self.deviceType) && self.deviceType
+                      == ''Macvlan'')'
+                  - message: hostDevice can only be set when deviceType is HostDevice
+                    rule: '!has(self.hostDevice) || !has(self.deviceType) || self.deviceType
+                      == ''HostDevice'''
+                maxItems: 4
+                minItems: 1
                 type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               deviceSelectors:
                 description: |-
                   DeviceSelectors selects network devices on
@@ -140,6 +168,8 @@ spec:
                       description: |-
                         Name is the identifier for this selection. The name is used to reference
                         this selection from the DeviceConfigurations.
+                      maxLength: 63
+                      minLength: 1
                       type: string
                     nodeSelector:
                       description: |-
@@ -231,6 +261,9 @@ spec:
                       - nodeSelectorTerms
                       type: object
                       x-kubernetes-map-type: atomic
+                      x-kubernetes-validations:
+                      - message: must have at least one node selector term
+                        rule: size(self.nodeSelectorTerms) > 0
                     selectors:
                       description: |-
                         Selectors defines the selection criteria for selecting device networks.
@@ -242,6 +275,8 @@ spec:
                         based on the actual needs.
                       items:
                         description: Selector must have exactly one field set.
+                        maxProperties: 1
+                        minProperties: 1
                         properties:
                           cel:
                             description: CEL contains a CEL expression for selecting
@@ -269,17 +304,25 @@ spec:
                                   The length of the expression must be smaller or equal to 10 Ki. The
                                   cost of evaluating it is also limited based on the estimated number
                                   of logical steps.
+                                maxLength: 10240
+                                minLength: 1
                                 type: string
                             required:
                             - expression
                             type: object
                         type: object
+                      maxItems: 1
                       type: array
                       x-kubernetes-list-type: atomic
                   required:
                   - name
                   type: object
+                maxItems: 4
+                minItems: 1
                 type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               networkInterfaceConfiguration:
                 description: |-
                   NetworkInterfaceConfiguration defines the configuration for the network interface
@@ -298,6 +341,9 @@ spec:
                         provider:
                           description: Provider represents the provider of IP address
                             management for the created network interface.
+                          enum:
+                          - DHCP
+                          - Random
                           type: string
                         random:
                           description: |-
@@ -307,15 +353,39 @@ spec:
                             cidr:
                               description: CIDR is the CIDR from which the random
                                 IP address will be assigned.
+                              maxLength: 43
                               type: string
+                              x-kubernetes-validations:
+                              - message: must be a valid CIDR
+                                rule: isCIDR(self)
+                          required:
+                          - cidr
                           type: object
+                      required:
+                      - provider
                       type: object
+                      x-kubernetes-validations:
+                      - message: random is required when provider is Random
+                        rule: self.provider != 'Random' || has(self.random)
+                      - message: random is only allowed when provider is Random
+                        rule: self.provider == 'Random' || !has(self.random)
+                    maxItems: 4
                     type: array
+                    x-kubernetes-list-type: atomic
                 type: object
             required:
             - deviceConfigurations
             - deviceSelectors
             type: object
+            x-kubernetes-validations:
+            - message: every device selector must be referenced by at least one device
+                configuration
+              rule: self.deviceSelectors.all(s, self.deviceConfigurations.exists(c,
+                s.name in c.deviceSelectors))
+            - message: a device configuration can only reference the device selectors
+                of the DeviceNetwork
+              rule: self.deviceConfigurations.all(c, c.deviceSelectors.all(n, self.deviceSelectors.exists(s,
+                s.name == n)))
           status:
             description: |-
               Most recently observed status of the DeviceNetwork.

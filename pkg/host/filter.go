@@ -45,6 +45,14 @@ func EvalDevices(ctx context.Context, expression string, devices []*Device) ([]*
 	return filteredDevices, nil
 }
 
+// CompileSelector returns an error if the CEL expression is not a valid
+// device selector.
+func CompileSelector(expression string) error {
+	_, err := celProgram(expression)
+
+	return err
+}
+
 func celProgram(expression string) (cel.Program, error) {
 	env, err := cel.NewEnv(
 		cel.Variable(string(v1alpha1.InterfaceNameDeviceSelectorAttribute), cel.StringType),
@@ -57,6 +65,10 @@ func celProgram(expression string) (cel.Program, error) {
 	ast, issues := env.Compile(expression)
 	if issues != nil && issues.Err() != nil {
 		return nil, fmt.Errorf("type-check error: %w", issues.Err())
+	}
+
+	if ast.OutputType() != cel.BoolType {
+		return nil, fmt.Errorf("must evaluate to a boolean, not %s", ast.OutputType())
 	}
 
 	program, err := env.Program(ast)

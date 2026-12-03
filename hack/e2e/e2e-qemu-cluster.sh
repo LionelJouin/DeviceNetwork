@@ -577,6 +577,7 @@ cmd_deploy() {
     echo "  Applying manifests..."
     ssh_cmd "k3s kubectl apply -f -" < "$PROJECT_DIR/deployment/devicenetwork.io_devicenetworks.yaml"
     ssh_cmd "k3s kubectl apply -f -" < "$PROJECT_DIR/deployment/deviceclass.yaml"
+    ssh_cmd "k3s kubectl apply -f -" < "$PROJECT_DIR/deployment/validating-admission-policy.yaml"
 
     sed \
         -e "s|image:.*|image: docker.io/library/${E2E_IMAGE}|" \

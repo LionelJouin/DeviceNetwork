@@ -60,6 +60,9 @@ const (
 	SelectorPerDeviceSelectorMaxSize = 1
 )
 
+// +kubebuilder:validation:XValidation:rule="self.deviceSelectors.all(s, self.deviceConfigurations.exists(c, s.name in c.deviceSelectors))",message="every device selector must be referenced by at least one device configuration"
+// +kubebuilder:validation:XValidation:rule="self.deviceConfigurations.all(c, c.deviceSelectors.all(n, self.deviceSelectors.exists(s, s.name == n)))",message="a device configuration can only reference the device selectors of the DeviceNetwork"
+
 // DeviceNetworkSpec is the spec for a DeviceNetwork resource.
 // DeviceNetwork represents a set of device networks which are
 // selected by the DeviceSelector and configured by the DeviceConfiguration.
@@ -89,6 +92,10 @@ type DeviceNetworkSpec struct {
 	// in the future based on the actual needs.
 	//
 	// +required
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=4
 	DeviceSelectors []DeviceSelector `json:"deviceSelectors,omitempty"`
 
 	// DeviceConfigurations defines the configuration for
@@ -98,6 +105,10 @@ type DeviceNetworkSpec struct {
 	// in the future based on the actual needs.
 	//
 	// +required
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=4
 	DeviceConfigurations []DeviceConfiguration `json:"deviceConfigurations,omitempty"`
 
 	// NetworkInterfaceConfiguration defines the configuration for the network interface
@@ -122,6 +133,8 @@ type DeviceSelector struct {
 	// this selection from the DeviceConfigurations.
 	//
 	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name,omitempty"`
 
 	// Selectors defines the selection criteria for selecting device networks.
@@ -134,14 +147,19 @@ type DeviceSelector struct {
 	//
 	// +optional
 	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=1
 	Selectors []Selector `json:"selectors,omitempty"`
 
 	// NodeSelector defines on which nodes the selectors will be applied.
 	// If not specified, the selectors will be applied on all nodes.
 	//
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="size(self.nodeSelectorTerms) > 0",message="must have at least one node selector term"
 	NodeSelector *v1.NodeSelector `json:"nodeSelector,omitempty"`
 }
+
+// +kubebuilder:validation:MinProperties=1
+// +kubebuilder:validation:MaxProperties=1
 
 // Selector must have exactly one field set.
 type Selector struct {
@@ -179,8 +197,13 @@ type CELDeviceSelector struct {
 	// of logical steps.
 	//
 	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=10240
 	Expression string `json:"expression" protobuf:"bytes,1,name=expression"`
 }
+
+// +kubebuilder:validation:XValidation:rule="!has(self.macvlan) || (has(self.deviceType) && self.deviceType == 'Macvlan')",message="macvlan can only be set when deviceType is Macvlan"
+// +kubebuilder:validation:XValidation:rule="!has(self.hostDevice) || !has(self.deviceType) || self.deviceType == 'HostDevice'",message="hostDevice can only be set when deviceType is HostDevice"
 
 // DeviceConfiguration defines the configuration for network
 // devices selected by the DeviceSelector.
@@ -197,6 +220,8 @@ type DeviceConfiguration struct {
 	// It can be used to reference this configuration from other resources.
 	//
 	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name,omitempty"`
 
 	// DeviceSelectors defines the selections for network
@@ -206,6 +231,11 @@ type DeviceConfiguration struct {
 	// A DeviceSelector cannot be referenced multiple times by the same DeviceConfiguration.
 	//
 	// +required
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=4
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=63
 	DeviceSelectors []string `json:"deviceSelectors,omitempty"`
 
 	// DeviceType defines how the selected network device
@@ -228,10 +258,11 @@ type DeviceConfiguration struct {
 	HostDevice *HostDevice `json:"hostDevice,omitempty"`
 }
 
+// +enum
+// +kubebuilder:validation:Enum=HostDevice;Macvlan
+
 // DeviceType represents the type of configuration for
 // the selected host network device.
-//
-// +enum.
 type DeviceType string
 
 const (
@@ -249,8 +280,10 @@ const (
 type HostDevice struct {
 }
 
+// +enum
+// +kubebuilder:validation:Enum=private;vepa;bridge;passthru;source
+
 // MacvlanMode represents the mode of the created Macvlan interface.
-// +enum.
 type MacvlanMode string
 
 const (
@@ -288,11 +321,15 @@ type NetworkInterfaceConfiguration struct {
 	// IPAM represents the IP address management configuration for the created
 	// network interface.
 	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=4
 	IPAM []*IPAM `json:"ipam,omitempty"`
 }
 
+// +enum
+// +kubebuilder:validation:Enum=DHCP;Random
+
 // IPAMProvider represents the provider of IP address management for the created network interface.
-// +enum.
 type IPAMProvider string
 
 const (
@@ -303,9 +340,14 @@ const (
 	IPAMProviderRandom IPAMProvider = "Random"
 )
 
+// +kubebuilder:validation:XValidation:rule="self.provider != 'Random' || has(self.random)",message="random is required when provider is Random"
+// +kubebuilder:validation:XValidation:rule="self.provider == 'Random' || !has(self.random)",message="random is only allowed when provider is Random"
+
 // IPAM represents the IP address management configuration for the created network interface.
 type IPAM struct {
 	// Provider represents the provider of IP address management for the created network interface.
+	//
+	// +required
 	Provider IPAMProvider `json:"provider,omitempty"`
 
 	// Random represents the configuration for the random IPAM provider.
@@ -317,6 +359,10 @@ type IPAM struct {
 // RandomIPAM is the configuration of the Random IPAM provider.
 type RandomIPAM struct {
 	// CIDR is the CIDR from which the random IP address will be assigned.
+	//
+	// +required
+	// +kubebuilder:validation:MaxLength=43
+	// +kubebuilder:validation:XValidation:rule="isCIDR(self)",message="must be a valid CIDR"
 	CIDR string `json:"cidr,omitempty"`
 }
 

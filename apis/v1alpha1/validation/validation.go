@@ -19,6 +19,7 @@ package validation
 
 import (
 	"github.com/lioneljouin/devicenetwork/apis/v1alpha1"
+	"github.com/lioneljouin/devicenetwork/pkg/host"
 	"github.com/lioneljouin/devicenetwork/pkg/validation"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -99,21 +100,16 @@ func validateSelector(selector v1alpha1.Selector, fldPath *field.Path) field.Err
 
 func validateCELSelector(celSelector v1alpha1.CELDeviceSelector, fldPath *field.Path) field.ErrorList {
 	var allErrs field.ErrorList
-	// envType := environment.NewExpressions
-
 	if len(celSelector.Expression) > v1alpha1.CELSelectorExpressionMaxLength {
 		allErrs = append(allErrs, field.TooLong(fldPath.Child("expression"), "" /*unused*/, v1alpha1.CELSelectorExpressionMaxLength))
 		// Don't bother compiling too long expressions.
 		return allErrs
 	}
 
-	// TODO
-	// result := dracel.GetCompiler(dracel.Features{EnableConsumableCapacity: utilfeature.DefaultFeatureGate.Enabled(features.DRAConsumableCapacity)}).CompileCELExpression(celSelector.Expression, dracel.Options{EnvType: &envType})
-	// if result.Error != nil {
-	// 	allErrs = append(allErrs, convertCELErrorToValidationError(fldPath.Child("expression"), celSelector.Expression, result.Error))
-	// } else if result.MaxCost > v1alpha1.CELSelectorExpressionMaxCost {
-	// 	allErrs = append(allErrs, field.Forbidden(fldPath.Child("expression"), "too complex, exceeds cost limit"))
-	// }
+	err := host.CompileSelector(celSelector.Expression)
+	if err != nil {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("expression"), celSelector.Expression, err.Error()))
+	}
 
 	return allErrs
 }

@@ -31,7 +31,7 @@ import (
 func TestValidateDeviceNetwork(t *testing.T) {
 	deviceTypeHostDevice := v1alpha1.DeviceTypeHostDevice
 	deviceTypeMacvlan := v1alpha1.DeviceTypeMacvlan
-	expression := `device.numa == 0`
+	expression := `rdmaCapable`
 
 	tests := []struct {
 		name          string

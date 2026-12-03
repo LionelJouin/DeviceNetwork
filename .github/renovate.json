@@ -35,7 +35,7 @@
   ],
   "customManagers": [
     {
-      "description": "Versions annotated on the line above with '# renovate: datasource=... depName=... [packageName=...] [versioning=...]' ('//' in Go), optionally prefixed by an image name and followed by a digest. A second form, with 'branch=...', tracks the pinned commit of a git branch",
+      "description": "Versions annotated on the line above with '# renovate: datasource=... depName=... [packageName=...] [versioning=...] [extractVersion=...]' ('//' in Go), optionally prefixed by an image name and followed by a digest. A second form, with 'branch=...', tracks the pinned commit of a git branch",
       "customType": "regex",
       "managerFilePatterns": [
         "/^hack/.+\\.sh$/",
@@ -43,7 +43,7 @@
         "/^test/.+\\.go$/"
       ],
       "matchStrings": [
-        "(?:#|//) renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: packageName=(?<packageName>\\S+))?(?: versioning=(?<versioning>\\S+))?\\s*\\n.*?(?::-|[=:]\\s*[\"']?)(?:[a-z0-9./-]+:)?(?<currentValue>[^\"'}\\s$@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?",
+        "(?:#|//) renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: packageName=(?<packageName>\\S+))?(?: versioning=(?<versioning>\\S+))?(?: extractVersion=(?<extractVersion>\\S+))?\\s*\\n.*?(?::-|[=:]\\s*[\"']?)(?:[a-z0-9./-]+:)?(?<currentValue>[^\"'}\\s$@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?",
         "(?:#|//) renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+) packageName=(?<packageName>\\S+) branch=(?<currentValue>\\S+)\\s*\\n.*?[=:]\\s*[\"']?(?<currentDigest>[a-f0-9]{40})"
       ]
     }

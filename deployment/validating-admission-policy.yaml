@@ -1,0 +1,89 @@
+# Copyright 2026 The Kubernetes Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Rules on the node selectors of a DeviceNetwork. Every other rule is in the
+# CustomResourceDefinition: these cannot be, because the lists of a node
+# selector have no size limit, which the cost estimation of the rules of a
+# CustomResourceDefinition refuses.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: devicenetwork.devicenetwork.io
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["devicenetwork.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["devicenetworks"]
+  validations:
+    - expression: >-
+        object.spec.deviceSelectors.all(s, !has(s.nodeSelector) ||
+        s.nodeSelector.nodeSelectorTerms.all(t, !has(t.matchExpressions) ||
+        t.matchExpressions.all(e, e.operator in ['In', 'NotIn', 'Exists', 'DoesNotExist', 'Gt', 'Lt'])))
+      message: "nodeSelector.matchExpressions: operator must be In, NotIn, Exists, DoesNotExist, Gt or Lt"
+    - expression: >-
+        object.spec.deviceSelectors.all(s, !has(s.nodeSelector) ||
+        s.nodeSelector.nodeSelectorTerms.all(t, !has(t.matchExpressions) ||
+        t.matchExpressions.all(e, !(e.operator in ['In', 'NotIn']) || (has(e.values) && size(e.values) > 0))))
+      message: "nodeSelector.matchExpressions: values must be specified when operator is In or NotIn"
+    - expression: >-
+        object.spec.deviceSelectors.all(s, !has(s.nodeSelector) ||
+        s.nodeSelector.nodeSelectorTerms.all(t, !has(t.matchExpressions) ||
+        t.matchExpressions.all(e, !(e.operator in ['Exists', 'DoesNotExist']) || !has(e.values) || size(e.values) == 0)))
+      message: "nodeSelector.matchExpressions: values may not be specified when operator is Exists or DoesNotExist"
+    - expression: >-
+        object.spec.deviceSelectors.all(s, !has(s.nodeSelector) ||
+        s.nodeSelector.nodeSelectorTerms.all(t, !has(t.matchExpressions) ||
+        t.matchExpressions.all(e, !(e.operator in ['Gt', 'Lt']) || (has(e.values) && size(e.values) == 1))))
+      message: "nodeSelector.matchExpressions: a single value must be specified when operator is Gt or Lt"
+    - expression: >-
+        object.spec.deviceSelectors.all(s, !has(s.nodeSelector) ||
+        s.nodeSelector.nodeSelectorTerms.all(t, !has(t.matchExpressions) ||
+        t.matchExpressions.all(e, !format.qualifiedName().validate(e.key).hasValue())))
+      message: "nodeSelector.matchExpressions: key must be a valid label key"
+    - expression: >-
+        object.spec.deviceSelectors.all(s, !has(s.nodeSelector) ||
+        s.nodeSelector.nodeSelectorTerms.all(t, !has(t.matchExpressions) ||
+        t.matchExpressions.all(e, !has(e.values) || e.values.all(v, !format.labelValue().validate(v).hasValue()))))
+      message: "nodeSelector.matchExpressions: values must be valid label values"
+    - expression: >-
+        object.spec.deviceSelectors.all(s, !has(s.nodeSelector) ||
+        s.nodeSelector.nodeSelectorTerms.all(t, !has(t.matchFields) ||
+        t.matchFields.all(e, e.key == 'metadata.name')))
+      message: "nodeSelector.matchFields: key must be metadata.name"
+    - expression: >-
+        object.spec.deviceSelectors.all(s, !has(s.nodeSelector) ||
+        s.nodeSelector.nodeSelectorTerms.all(t, !has(t.matchFields) ||
+        t.matchFields.all(e, e.operator in ['In', 'NotIn'])))
+      message: "nodeSelector.matchFields: operator must be In or NotIn"
+    - expression: >-
+        object.spec.deviceSelectors.all(s, !has(s.nodeSelector) ||
+        s.nodeSelector.nodeSelectorTerms.all(t, !has(t.matchFields) ||
+        t.matchFields.all(e, has(e.values) && size(e.values) == 1)))
+      message: "nodeSelector.matchFields: exactly one value must be specified"
+    - expression: >-
+        object.spec.deviceSelectors.all(s, !has(s.nodeSelector) ||
+        s.nodeSelector.nodeSelectorTerms.all(t, !has(t.matchFields) ||
+        t.matchFields.all(e, !has(e.values) || e.values.all(v, !format.dns1123Subdomain().validate(v).hasValue()))))
+      message: "nodeSelector.matchFields: values must be valid node names"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: devicenetwork.devicenetwork.io
+spec:
+  policyName: devicenetwork.devicenetwork.io
+  validationActions: ["Deny"]
