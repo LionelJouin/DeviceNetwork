@@ -15,7 +15,7 @@ require (
 	golang.org/x/sync v0.25.0
 	k8s.io/api v0.37.3
 	k8s.io/apimachinery v0.37.3
-	k8s.io/client-go v0.37.3
+	k8s.io/client-go v11.0.0+incompatible
 	k8s.io/code-generator v0.37.3
 	k8s.io/component-helpers v0.37.3
 	k8s.io/dynamic-resource-allocation v0.37.3
