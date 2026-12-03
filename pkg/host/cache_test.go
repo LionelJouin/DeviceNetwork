@@ -307,6 +307,37 @@ func TestDeviceCache_List(t *testing.T) {
 			want: []*Device{eth0},
 		},
 		{
+			name:                 "CEL selector that does not compile returns empty",
+			initialDeviceObjects: []runtime.Object{eth0, eth1, eno1},
+			opts: []Option{
+				WithSelectors([]v1alpha1.Selector{
+					{CEL: &v1alpha1.CELDeviceSelector{Expression: `interfaceName ==`}},
+				}),
+			},
+			want: []*Device{},
+		},
+		{
+			name:                 "CEL selector on an unknown attribute returns empty",
+			initialDeviceObjects: []runtime.Object{eth0, eth1, eno1},
+			opts: []Option{
+				WithSelectors([]v1alpha1.Selector{
+					{CEL: &v1alpha1.CELDeviceSelector{Expression: `device.numa == 0`}},
+				}),
+			},
+			want: []*Device{},
+		},
+		{
+			name:                 "valid CEL selector after one that does not compile returns empty",
+			initialDeviceObjects: []runtime.Object{eth0, eth1, eno1},
+			opts: []Option{
+				WithSelectors([]v1alpha1.Selector{
+					{CEL: &v1alpha1.CELDeviceSelector{Expression: `interfaceName ==`}},
+					{CEL: &v1alpha1.CELDeviceSelector{Expression: `interfaceName == "eth0"`}},
+				}),
+			},
+			want: []*Device{},
+		},
+		{
 			name:                 "multiple CEL selectors are ANDed",
 			initialDeviceObjects: []runtime.Object{eth0, eth1, eno1},
 			opts: []Option{

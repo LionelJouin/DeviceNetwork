@@ -213,7 +213,8 @@ func (dc *DeviceCache) Get(name string) (*Device, error) {
 	return device, nil
 }
 
-// List returns all Devices matching the given options.
+// List returns all Devices matching the given options. No device matches a
+// selector that cannot be evaluated.
 func (dc *DeviceCache) List(ctx context.Context, opts ...Option) []*Device {
 	options := &listOption{}
 	for _, opt := range opts {
@@ -238,8 +239,11 @@ func (dc *DeviceCache) List(ctx context.Context, opts ...Option) []*Device {
 
 		evalDevices, err := EvalDevices(ctx, selector.CEL.Expression, result.UnsortedList())
 		if err != nil {
+			// A selector that cannot be evaluated selects nothing: ignoring it
+			// would select every device of the node.
 			klog.FromContext(ctx).Error(err, "Failed to evaluate device filter expression", "selector", selector.CEL.Expression)
-			continue
+
+			return []*Device{}
 		}
 
 		result = sets.New(evalDevices...)

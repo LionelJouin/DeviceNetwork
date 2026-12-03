@@ -18,7 +18,6 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"time"
@@ -34,6 +33,7 @@ import (
 	"github.com/lioneljouin/devicenetwork/pkg/resolver"
 	"github.com/lioneljouin/devicenetwork/pkg/store"
 	"github.com/spf13/cobra"
+	"golang.org/x/sync/errgroup"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	kubeinformers "k8s.io/client-go/informers"
@@ -213,35 +213,32 @@ func (ro *runOptions) run(ctx context.Context) error {
 	nodeInformerFactory.WaitForCacheSync(ctx.Done())
 	resourceSliceInformerFactory.WaitForCacheSync(ctx.Done())
 
-	go func() {
-		err := resolver.Run(ctx, 1)
-		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			klog.FromContext(ctx).Error(err, "failed to run resolver")
-		}
-	}()
+	// The components depend on each other: when one stops, the others are
+	// stopped and the process exits, for the kubelet to start it again.
+	components, componentsCtx := errgroup.WithContext(ctx)
 
-	go func() {
-		err := deviceCache.Run(ctx, 1)
-		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			klog.FromContext(ctx).Error(err, "failed to run device cache")
-		}
-	}()
+	for name, run := range map[string]func(context.Context) error{
+		"Resolver":                 func(ctx context.Context) error { return resolver.Run(ctx, 1) },
+		"Device cache":             func(ctx context.Context) error { return deviceCache.Run(ctx, 1) },
+		"DeviceNetwork controller": func(ctx context.Context) error { return deviceNetworkController.Run(ctx, 1) },
+		"NRI plugin":               nriPlugin.Run,
+	} {
+		components.Go(func() error {
+			err := run(componentsCtx)
 
-	go func() {
-		err := deviceNetworkController.Run(ctx, 1)
-		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			klog.FromContext(ctx).Error(err, "failed to run device network controller")
-		}
-	}()
+			// A component asked to stop has not failed, whatever it returns.
+			stopping := componentsCtx.Err() != nil
 
-	go func() {
-		err := nriPlugin.Run(ctx)
-		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			klog.FromContext(ctx).Error(err, "failed to run NRI plugin")
-		}
-	}()
+			switch {
+			case stopping:
+				return nil //nolint:nilerr // an error while stopping is the result of stopping
+			case err != nil:
+				return fmt.Errorf("%s failed: %w", name, err)
+			default:
+				return fmt.Errorf("%s stopped unexpectedly", name)
+			}
+		})
+	}
 
-	<-ctx.Done()
-
-	return nil
+	return components.Wait() //nolint:wrapcheck // the errors are wrapped above
 }

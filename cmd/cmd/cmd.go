@@ -18,8 +18,11 @@ limitations under the License.
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/spf13/cobra"
 )
@@ -27,10 +30,20 @@ import (
 // Execute adds all child commands to the root command sets flags appropriately.
 // This is called by the main function.
 func Execute() {
-	if err := getRootCmd().Execute(); err != nil {
+	err := execute()
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
+}
+
+// execute runs the root command with a context that is done when the process
+// is asked to stop.
+func execute() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	return getRootCmd().ExecuteContext(ctx) //nolint:wrapcheck // the error is printed as it is
 }
 
 func getRootCmd() *cobra.Command {
