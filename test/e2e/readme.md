@@ -38,18 +38,37 @@ go test ./test/e2e/... -v -count=1 -ginkgo.v \
     --e2e.hostdevice-node-name=<node> --e2e.hostdevice-interface-name=<iface>
 ```
 
-All four flags are required. Filter specs with `-ginkgo.focus=` / `-ginkgo.skip=`
-(regex matched against the full spec text):
+All four flags are required. Every spec has a label, and its `Describe` has
+the label of its device type. Select specs with `-ginkgo.label-filter=`:
 
 ```bash
--ginkgo.focus="HostDevice RDMA"    # run only the HostDevice RDMA spec
--ginkgo.focus="HostDevice"          # run HostDevice and HostDevice RDMA
--ginkgo.skip="HostDevice RDMA"      # run everything except HostDevice RDMA (no RDMA hardware)
--ginkgo.skip="RDMA|Macvlan"         # skip HostDevice RDMA and Macvlan
+-ginkgo.label-filter='hostdevice-attach'    # one spec
+-ginkgo.label-filter='hostdevice'           # all HostDevice specs, RDMA included
+-ginkgo.label-filter='!rdma'                # everything except RDMA (no RDMA hardware)
+-ginkgo.label-filter='!resilience'          # skip the specs that stop the driver
 ```
+
+## Writing a spec
+
+A spec is written with the `framework` package:
+
+- `framework.New` gives each spec a namespace of its own and deletes it, with
+  the DeviceNetworks of the spec, afterwards.
+- `HostDeviceNetwork`, `MacvlanNetwork`, `ClaimTemplate` and `Pod` return typed
+  objects with defaults. A spec changes the fields that make its case.
+- `CreateDeviceNetwork`, `CreatePod`, `RunPod`, `DeletePod` and `ClaimStatus`
+  act and wait. `RestartAgent`, `StopAgent` and `StartAgent` act on the driver.
+- `PublishedDevices`, `ResourceClaims`, `PodPhase`, `Interfaces`,
+  `HostInterfaces` and `Exec` observe, for use with `Eventually` and
+  `Consistently`.
+
+When a spec fails, the objects of its namespace, the DeviceNetworks, the
+ResourceSlices and the logs of the driver are written to
+`_output/e2e-dump/<namespace>/`.
 
 ## QEMU quick start
 
 `make e2e` provisions Alpine + k3s in QEMU, deploys, runs the suite, and tears
 down. See `hack/e2e/e2e-qemu-cluster.sh` for prerequisites and manual
-`up`/`deploy`/`kubeconfig`/`down` subcommands.
+`up`/`deploy`/`kubeconfig`/`down` subcommands. Arguments are passed on to
+`go test`: `hack/e2e/e2e-qemu.sh -ginkgo.label-filter=macvlan`.

@@ -69,3 +69,10 @@ jobs:
         run: hack/e2e/e2e-qemu.sh
         env:
           E2E_IMAGE: devicenetwork:e2e
+
+      - name: Upload the state of the cluster
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-dump
+          path: _output/e2e-dump

@@ -84,4 +84,5 @@ go test "$PROJECT_DIR/test/e2e/..." -v -count=1 -ginkgo.v \
     --e2e.macvlan-node-name=e2e-node \
     --e2e.macvlan-interface-name="${E2E_INTERFACE:-eth1}" \
     --e2e.hostdevice-node-name=e2e-node \
-    --e2e.hostdevice-interface-name="${E2E_HOSTDEVICE_INTERFACE:-eth2}"
+    --e2e.hostdevice-interface-name="${E2E_HOSTDEVICE_INTERFACE:-eth2}" \
+    "$@"

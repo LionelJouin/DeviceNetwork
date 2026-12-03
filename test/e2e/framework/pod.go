@@ -1,0 +1,209 @@
+/*
+Copyright 2026 The Kubernetes Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package framework
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
+	v1 "k8s.io/api/core/v1"
+	resourcev1 "k8s.io/api/resource/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/tools/remotecommand"
+)
+
+// podStartTimeout covers the pull of the image on a fresh node.
+const podStartTimeout = 2 * time.Minute
+
+// Interface is a network interface as seen from inside a pod.
+type Interface struct {
+	Name string
+	// Up is the administrative state of the interface.
+	Up  bool
+	MAC string
+	// Addresses are the IPv4 and IPv6 addresses, in CIDR notation.
+	Addresses []string
+}
+
+// CreatePod creates the claim templates and the pod in the namespace of the
+// spec, with one claim of the pod per template, and returns the pod without
+// waiting for it to start. A template that already exists is shared with the
+// pods created before.
+func (f *Framework) CreatePod(ctx context.Context, pod *v1.Pod, claims ...*resourcev1.ResourceClaimTemplate) *v1.Pod {
+	ginkgo.By(fmt.Sprintf("creating Pod %s with %d claim(s)", pod.Name, len(claims)))
+
+	for _, claim := range claims {
+		_, err := f.KubeClient.ResourceV1().ResourceClaimTemplates(f.Namespace).Create(ctx, claim, metav1.CreateOptions{})
+		if !apierrors.IsAlreadyExists(err) {
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		}
+
+		pod.Spec.ResourceClaims = append(pod.Spec.ResourceClaims, v1.PodResourceClaim{
+			Name:                      claim.Name,
+			ResourceClaimTemplateName: &claim.Name,
+		})
+	}
+
+	created, err := f.KubeClient.CoreV1().Pods(f.Namespace).Create(ctx, pod, metav1.CreateOptions{})
+	gomega.Expect(err).NotTo(gomega.HaveOccurred())
+
+	return created
+}
+
+// WaitRunning waits for the pod to be running and returns it.
+func (f *Framework) WaitRunning(ctx context.Context, pod *v1.Pod) *v1.Pod {
+	ginkgo.By(fmt.Sprintf("waiting for Pod %s to be running", pod.Name))
+
+	gomega.Eventually(f.PodPhase).WithContext(ctx).WithArguments(pod).WithTimeout(podStartTimeout).
+		Should(gomega.Equal(v1.PodRunning), "pod %s is not running", pod.Name)
+
+	running, err := f.KubeClient.CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	gomega.Expect(err).NotTo(gomega.HaveOccurred())
+
+	return running
+}
+
+// RunPod creates the pod as CreatePod does, waits for it to be running and
+// returns it.
+func (f *Framework) RunPod(ctx context.Context, pod *v1.Pod, claims ...*resourcev1.ResourceClaimTemplate) *v1.Pod {
+	return f.WaitRunning(ctx, f.CreatePod(ctx, pod, claims...))
+}
+
+// PodPhase returns the phase of the pod.
+func (f *Framework) PodPhase(ctx context.Context, pod *v1.Pod) (v1.PodPhase, error) {
+	current, err := f.KubeClient.CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	if err != nil {
+		return "", fmt.Errorf("failed to get pod %s: %w", pod.Name, err)
+	}
+
+	return current.Status.Phase, nil
+}
+
+// DeletePod deletes the pod and waits until it is gone.
+func (f *Framework) DeletePod(ctx context.Context, pod *v1.Pod) {
+	ginkgo.By(fmt.Sprintf("deleting Pod %s", pod.Name))
+
+	err := f.KubeClient.CoreV1().Pods(pod.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{})
+	gomega.Expect(err).NotTo(gomega.HaveOccurred())
+
+	gomega.Eventually(ctx, func(g gomega.Gomega) {
+		_, err := f.KubeClient.CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+		g.Expect(apierrors.IsNotFound(err)).To(gomega.BeTrue(), "pod %s still exists", pod.Name)
+	}).Should(gomega.Succeed())
+}
+
+// Exec runs the command in the container of the pod and returns its standard
+// output.
+func (f *Framework) Exec(ctx context.Context, pod *v1.Pod, command ...string) (string, error) {
+	request := f.KubeClient.CoreV1().RESTClient().Post().
+		Resource("pods").
+		Name(pod.Name).
+		Namespace(pod.Namespace).
+		SubResource("exec").
+		VersionedParams(&v1.PodExecOptions{
+			Container: ContainerName,
+			Command:   command,
+			Stdout:    true,
+			Stderr:    true,
+		}, scheme.ParameterCodec)
+
+	executor, err := remotecommand.NewSPDYExecutor(f.restConfig, "POST", request.URL())
+	if err != nil {
+		return "", fmt.Errorf("failed to create the executor: %w", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+
+	err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: &stdout, Stderr: &stderr})
+	if err != nil {
+		return "", fmt.Errorf("failed to run %q in pod %s (stderr: %q): %w", command, pod.Name, stderr.String(), err)
+	}
+
+	return stdout.String(), nil
+}
+
+// Interfaces returns the network interfaces of the pod, by name.
+func (f *Framework) Interfaces(ctx context.Context, pod *v1.Pod) (map[string]Interface, error) {
+	links, err := f.Exec(ctx, pod, "ip", "-o", "link")
+	if err != nil {
+		return nil, err
+	}
+
+	addresses, err := f.Exec(ctx, pod, "ip", "-o", "addr")
+	if err != nil {
+		return nil, err
+	}
+
+	return parseInterfaces(links, addresses), nil
+}
+
+// parseInterfaces reads the output of "ip -o link" and "ip -o addr":
+//
+//	2: eth0@if7: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP qlen 1000\    link/ether 5e:10:6b:f4:3a:9c brd ff:ff:ff:ff:ff:ff
+//	2: eth0    inet 10.42.0.9/24 brd 10.42.0.255 scope global eth0\       valid_lft forever preferred_lft forever
+func parseInterfaces(links, addresses string) map[string]Interface {
+	interfaces := map[string]Interface{}
+
+	for line := range strings.Lines(links) {
+		fields := strings.Fields(line)
+		if len(fields) < 3 {
+			continue
+		}
+
+		// A name is followed by "@" and its peer for some link types.
+		name, _, _ := strings.Cut(strings.TrimSuffix(fields[1], ":"), "@")
+		iface := Interface{Name: name}
+
+		for _, flag := range strings.Split(strings.Trim(fields[2], "<>"), ",") {
+			if flag == "UP" {
+				iface.Up = true
+			}
+		}
+
+		for i, field := range fields[:len(fields)-1] {
+			if field == "link/ether" {
+				iface.MAC = fields[i+1]
+			}
+		}
+
+		interfaces[name] = iface
+	}
+
+	for line := range strings.Lines(addresses) {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || (fields[2] != "inet" && fields[2] != "inet6") {
+			continue
+		}
+
+		iface, ok := interfaces[fields[1]]
+		if !ok {
+			continue
+		}
+
+		iface.Addresses = append(iface.Addresses, fields[3])
+		interfaces[fields[1]] = iface
+	}
+
+	return interfaces
+}

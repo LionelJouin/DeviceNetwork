@@ -18,114 +18,47 @@ package e2e_test
 
 import (
 	"context"
-	"fmt"
-	"time"
 
 	"github.com/lioneljouin/devicenetwork/apis/v1alpha1"
+	"github.com/lioneljouin/devicenetwork/test/e2e/framework"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	v1 "k8s.io/api/core/v1"
 	resourcev1 "k8s.io/api/resource/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-const driverName = "devicenetwork.io"
+var _ = Describe("DeviceNetwork", Label("devicenetwork"), func() {
+	f := framework.New("devicenetwork")
 
-func getDevicesForNetwork(ctx context.Context, g Gomega, networkName string) []resourcev1.Device {
-	slices, err := kubeClient.ResourceV1().ResourceSlices().List(ctx, metav1.ListOptions{})
-	g.Expect(err).NotTo(HaveOccurred())
+	// publishesOnly checks the network publishes the interface and no other,
+	// then nothing once the network is deleted.
+	publishesOnly := func(ctx context.Context, network *v1alpha1.DeviceNetwork, interfaceName string) {
+		network = f.CreateDeviceNetwork(ctx, network)
 
-	var devices []resourcev1.Device
-	for _, slice := range slices.Items {
-		if slice.Spec.Driver != driverName {
-			continue
-		}
-		for _, device := range slice.Spec.Devices {
-			attr, ok := device.Attributes[resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetwork)]
-			if ok && attr.StringValue != nil && *attr.StringValue == networkName {
-				devices = append(devices, device)
-			}
-		}
+		By("checking only the selected interface is published, with its attributes")
+		Eventually(f.PublishedDevices).WithContext(ctx).WithArguments(network).Should(ConsistOf(
+			HaveField("Attributes", SatisfyAll(
+				HaveKeyWithValue(
+					resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeHostDeviceName),
+					HaveField("StringValue", HaveValue(Equal(interfaceName))),
+				),
+				HaveKey(resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetworkKind)),
+				HaveKey(resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeDeviceConfiguration)),
+			)),
+		))
+
+		f.DeleteDeviceNetwork(ctx, network)
+
+		By("checking the device is no longer published")
+		Eventually(f.PublishedDevices).WithContext(ctx).WithArguments(network).Should(BeEmpty())
 	}
 
-	return devices
-}
+	It("publishes only the selected interface for macvlans", Label("devicenetwork-publish-macvlan"), func(ctx context.Context) {
+		publishesOnly(ctx, framework.MacvlanNetwork(
+			macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName), "10.99.0.0/24"), macvlanInterfaceName)
+	})
 
-var _ = Describe("DeviceNetwork", func() {
-	It("should publish a device in a ResourceSlice for macvlan DeviceNetwork", func(ctx context.Context) {
-		deviceNetwork := &v1alpha1.DeviceNetwork{
-			ObjectMeta: metav1.ObjectMeta{Name: "e2e-test-net"},
-			Spec: v1alpha1.DeviceNetworkSpec{
-				DeviceSelectors: []v1alpha1.DeviceSelector{
-					{
-						Name: "target",
-						NodeSelector: &v1.NodeSelector{
-							NodeSelectorTerms: []v1.NodeSelectorTerm{
-								{
-									MatchExpressions: []v1.NodeSelectorRequirement{
-										{
-											Key:      "kubernetes.io/hostname",
-											Operator: v1.NodeSelectorOpIn,
-											Values:   []string{macvlanNodeName},
-										},
-									},
-								},
-							},
-						},
-						Selectors: []v1alpha1.Selector{
-							{
-								CEL: &v1alpha1.CELDeviceSelector{
-									Expression: fmt.Sprintf(`interfaceName == %q`, macvlanInterfaceName),
-								},
-							},
-						},
-					},
-				},
-				DeviceConfigurations: []v1alpha1.DeviceConfiguration{
-					{
-						Name:            "macvlan",
-						DeviceType:      &[]v1alpha1.DeviceType{v1alpha1.DeviceTypeMacvlan}[0],
-						DeviceSelectors: []string{"target"},
-					},
-				},
-				NetworkInterfaceConfiguration: v1alpha1.NetworkInterfaceConfiguration{
-					IPAM: []*v1alpha1.IPAM{
-						{
-							Provider: v1alpha1.IPAMProviderRandom,
-							Random:   &v1alpha1.RandomIPAM{CIDR: "10.99.0.0/24"},
-						},
-					},
-				},
-			},
-		}
-
-		deviceNetwork, err := deviceNetworkClient.DevicenetworkV1alpha1().DeviceNetworks().Create(ctx, deviceNetwork, metav1.CreateOptions{})
-		Expect(err).NotTo(HaveOccurred())
-
-		By("waiting for the device to appear in a ResourceSlice")
-		Eventually(func(g Gomega) {
-			devices := getDevicesForNetwork(ctx, g, "e2e-test-net")
-
-			g.Expect(devices).To(HaveLen(1), "expected exactly one device for interface %s", macvlanInterfaceName)
-
-			d := devices[0]
-
-			hostDevAttr := d.Attributes[resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeHostDeviceName)]
-			g.Expect(hostDevAttr.StringValue).NotTo(BeNil())
-			g.Expect(*hostDevAttr.StringValue).To(Equal(macvlanInterfaceName))
-
-			g.Expect(d.Attributes).To(HaveKey(resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetworkKind)))
-			g.Expect(d.Attributes).To(HaveKey(resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeDeviceConfiguration)))
-		}).WithTimeout(30 * time.Second).WithPolling(time.Second).Should(Succeed())
-
-		By("deleting the DeviceNetwork")
-		err = deviceNetworkClient.DevicenetworkV1alpha1().DeviceNetworks().Delete(ctx, deviceNetwork.Name, metav1.DeleteOptions{})
-		Expect(err).NotTo(HaveOccurred())
-
-		By("verifying the device is removed from ResourceSlices")
-		Eventually(func(g Gomega) {
-			devices := getDevicesForNetwork(ctx, g, "e2e-test-net")
-			g.Expect(devices).To(BeEmpty(), "expected no devices for deleted DeviceNetwork")
-		}).WithTimeout(30 * time.Second).WithPolling(time.Second).Should(Succeed())
+	It("publishes only the selected interface as a host device", Label("devicenetwork-publish-hostdevice"), func(ctx context.Context) {
+		publishesOnly(ctx, framework.HostDeviceNetwork(
+			hostDeviceNodeName, framework.InterfaceNamed(hostDeviceInterfaceName)), hostDeviceInterfaceName)
 	})
 })
