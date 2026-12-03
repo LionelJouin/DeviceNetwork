@@ -20,17 +20,20 @@ set -o pipefail
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
-FAILED_SCRIPTS=""
-for SCRIPT in $(find ./hack -maxdepth 1 -mindepth 1 -iname 'verify-*' -not -iname 'verify-all*'); do
-    FAILED=false
-    echo "Running: $SCRIPT\n"
-    sh -c "$SCRIPT" || FAILED=true
-    if [ "$FAILED" = true ]; then
-        FAILED_SCRIPTS="$SCRIPT $FAILED_SCRIPTS"
+# The image is built first: it is scanned by hack/verify-image-trivy.sh.
+make build-image VERSION=verify
+export IMAGE="devicenetwork:verify"
+
+FAILED=""
+for SCRIPT in hack/verify-*.sh; do
+    if [ "${SCRIPT}" = "hack/verify-all.sh" ]; then
+        continue
     fi
+    echo "=== Running: ${SCRIPT}"
+    "${SCRIPT}" || FAILED="${FAILED} ${SCRIPT}"
 done
 
-if [ -n "$FAILED_SCRIPTS" ]; then
-    echo "error: there were one or more failures: $FAILED_SCRIPTS" >/dev/stderr
+if [ -n "${FAILED}" ]; then
+    echo "error: failed:${FAILED}" >&2
     exit 1
 fi

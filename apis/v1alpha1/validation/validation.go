@@ -13,6 +13,8 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 */
+
+// Package validation validates the DeviceNetwork API objects.
 package validation
 
 import (
@@ -24,9 +26,12 @@ import (
 
 // ValidateDeviceNetwork validates a DeviceNetwork.
 func ValidateDeviceNetwork(deviceNetwork *v1alpha1.DeviceNetwork) field.ErrorList {
-	allErrs := field.ErrorList{}
-	allErrs = append(allErrs, validateDeviceNetworkSpec(&deviceNetwork.Spec, field.NewPath("spec"))...)
-	return allErrs
+	specErrs := validateDeviceNetworkSpec(&deviceNetwork.Spec, field.NewPath("spec"))
+
+	// The list returned is never nil.
+	allErrs := make(field.ErrorList, 0, len(specErrs))
+
+	return append(allErrs, specErrs...)
 }
 
 func validateDeviceNetworkSpec(deviceNetworkSpec *v1alpha1.DeviceNetworkSpec, fldPath *field.Path) field.ErrorList {
@@ -72,9 +77,7 @@ func validateDeviceSelector(deviceSelector v1alpha1.DeviceSelector, fldPath *fie
 	}
 
 	allErrs = append(allErrs, validation.ValidateSlice(deviceSelector.Selectors, v1alpha1.SelectorPerDeviceSelectorMaxSize,
-		func(selector v1alpha1.Selector, fldPath *field.Path) field.ErrorList {
-			return validateSelector(selector, fldPath)
-		},
+		validateSelector,
 		fldPath.Child("selectors"))...)
 
 	if deviceSelector.NodeSelector != nil {

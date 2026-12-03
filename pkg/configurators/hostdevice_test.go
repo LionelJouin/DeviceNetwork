@@ -142,7 +142,7 @@ func TestHostDevice_IsSupported(t *testing.T) {
 }
 
 func TestHostDevice_ExposedDevice(t *testing.T) {
-	max := resource.MustParse("65536")
+	maxCounter := resource.MustParse("65536")
 
 	tests := []struct {
 		name       string
@@ -160,7 +160,7 @@ func TestHostDevice_ExposedDevice(t *testing.T) {
 				Capacity:                 map[resourcev1.QualifiedName]resourcev1.DeviceCapacity{},
 				AllowMultipleAllocations: ptr.To(false),
 				ConsumesCounters: []resourcev1.DeviceCounterConsumption{
-					{CounterSet: "eth0", Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: max}}},
+					{CounterSet: "eth0", Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: maxCounter}}},
 				},
 			},
 			wantErr: false,
@@ -182,7 +182,7 @@ func TestHostDevice_ExposedDevice(t *testing.T) {
 				Attributes:               map[resourcev1.QualifiedName]resourcev1.DeviceAttribute{},
 				AllowMultipleAllocations: ptr.To(false),
 				ConsumesCounters: []resourcev1.DeviceCounterConsumption{
-					{CounterSet: "eth0", Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: max}}},
+					{CounterSet: "eth0", Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: maxCounter}}},
 				},
 			},
 			wantErr: false,
@@ -472,7 +472,7 @@ func TestHostDevice_Configure(t *testing.T) {
 	softRDMASysfsRoot := t.TempDir()
 	if rdmaDevName != "" {
 		ibPath := softRDMASysfsRoot + "/" + softRDMAIf + "/device/infiniband/" + rdmaDevName
-		if err := os.MkdirAll(ibPath, 0o755); err != nil {
+		if err := os.MkdirAll(ibPath, 0o750); err != nil {
 			t.Fatalf("failed to create software RDMA sysfs: %v", err)
 		}
 	}
@@ -516,7 +516,7 @@ func TestHostDevice_Configure(t *testing.T) {
 	}
 
 	rdmaSysfsRoot := t.TempDir()
-	if err := os.MkdirAll(rdmaSysfsRoot+"/dn-test-rdma/device/infiniband/mlx5_0", 0o755); err != nil {
+	if err := os.MkdirAll(rdmaSysfsRoot+"/dn-test-rdma/device/infiniband/mlx5_0", 0o750); err != nil {
 		t.Fatalf("failed to create fake RDMA sysfs: %v", err)
 	}
 

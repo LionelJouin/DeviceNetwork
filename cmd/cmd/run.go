@@ -18,6 +18,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"time"
@@ -118,17 +119,17 @@ func (ro *runOptions) run(ctx context.Context) error {
 
 	clientCfg, err := rest.InClusterConfig()
 	if err != nil {
-		return fmt.Errorf("failed to InClusterConfig: %v", err)
+		return fmt.Errorf("failed to InClusterConfig: %w", err)
 	}
 
 	deviceNetworkClient, err := devicenetworkclientset.NewForConfig(clientCfg)
 	if err != nil {
-		return fmt.Errorf("failed to NewForConfig: %v", err)
+		return fmt.Errorf("failed to NewForConfig: %w", err)
 	}
 
 	kubeClient, err := kubernetes.NewForConfig(clientCfg)
 	if err != nil {
-		return fmt.Errorf("failed to NewForConfig: %v", err)
+		return fmt.Errorf("failed to NewForConfig: %w", err)
 	}
 
 	deviceNetworkInformerFactory := devicenetworkinformers.NewSharedInformerFactory(deviceNetworkClient, defaultInformerResyncPeriod)
@@ -144,7 +145,7 @@ func (ro *runOptions) run(ctx context.Context) error {
 
 	deviceCache, err := host.NewDeviceCache(30 * time.Second)
 	if err != nil {
-		return fmt.Errorf("failed to create device cache: %v", err)
+		return fmt.Errorf("failed to create device cache: %w", err)
 	}
 
 	resolver, err := resolver.NewResolver(
@@ -154,7 +155,7 @@ func (ro *runOptions) run(ctx context.Context) error {
 		deviceCache,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to create resolver: %v", err)
+		return fmt.Errorf("failed to create resolver: %w", err)
 	}
 
 	memoryStore := store.NewMemory()
@@ -187,11 +188,11 @@ func (ro *runOptions) run(ctx context.Context) error {
 		deviceConfigurators,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to dra.Start: %v", err)
+		return fmt.Errorf("failed to dra.Start: %w", err)
 	}
 	defer draDriver.Stop()
 
-	deviceNetworkController, err := devicenetwork.NewDeviceNetworkController(
+	deviceNetworkController, err := devicenetwork.NewController(
 		ro.NodeName,
 		ro.podNetworkKind,
 		deviceNetworkInformerFactory.Devicenetwork().V1alpha1().DeviceNetworks(),
@@ -201,7 +202,7 @@ func (ro *runOptions) run(ctx context.Context) error {
 		deviceConfigurators,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to create device network controller: %v", err)
+		return fmt.Errorf("failed to create device network controller: %w", err)
 	}
 
 	deviceNetworkInformerFactory.Start(ctx.Done())
@@ -213,29 +214,29 @@ func (ro *runOptions) run(ctx context.Context) error {
 	resourceSliceInformerFactory.WaitForCacheSync(ctx.Done())
 
 	go func() {
-		err = resolver.Run(ctx, 1)
-		if err != nil && err != context.Canceled && err != context.DeadlineExceeded {
+		err := resolver.Run(ctx, 1)
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			klog.FromContext(ctx).Error(err, "failed to run resolver")
 		}
 	}()
 
 	go func() {
-		err = deviceCache.Run(ctx, 1)
-		if err != nil && err != context.Canceled && err != context.DeadlineExceeded {
+		err := deviceCache.Run(ctx, 1)
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			klog.FromContext(ctx).Error(err, "failed to run device cache")
 		}
 	}()
 
 	go func() {
-		err = deviceNetworkController.Run(ctx, 1)
-		if err != nil && err != context.Canceled && err != context.DeadlineExceeded {
+		err := deviceNetworkController.Run(ctx, 1)
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			klog.FromContext(ctx).Error(err, "failed to run device network controller")
 		}
 	}()
 
 	go func() {
-		err = nriPlugin.Run(ctx)
-		if err != nil && err != context.Canceled && err != context.DeadlineExceeded {
+		err := nriPlugin.Run(ctx)
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			klog.FromContext(ctx).Error(err, "failed to run NRI plugin")
 		}
 	}()

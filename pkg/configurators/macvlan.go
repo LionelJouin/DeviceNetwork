@@ -49,7 +49,7 @@ var macvlanModeMap = map[v1alpha1.MacvlanMode]netlink.MacvlanMode{
 // IsSupported reports whether the given host device can be configured
 // according to the given DeviceConfiguration.
 func (mcvln *Macvlan) IsSupported(
-	ctx context.Context,
+	_ context.Context,
 	hostDevice *host.Device,
 	deviceConfiguration *v1alpha1.DeviceConfiguration,
 ) (bool, error) {
@@ -88,11 +88,11 @@ func (mcvln *Macvlan) IsSupported(
 
 // ExposedDevice configures the device which will be exposed in ResourceSlice.
 func (mcvln *Macvlan) ExposedDevice(
-	ctx context.Context,
+	_ context.Context,
 	hostDevice *host.Device,
 	device *resourcev1.Device,
 ) (*resourcev1.Device, error) {
-	deviceRes := &resourcev1.Device{}
+	var deviceRes *resourcev1.Device
 	if device != nil {
 		deviceRes = device.DeepCopy()
 		if deviceRes.Attributes == nil {
@@ -146,7 +146,7 @@ func (mcvln *Macvlan) ExposedDevice(
 func (mcvln *Macvlan) Allocate(
 	ctx context.Context,
 	hostDevice *host.Device,
-	deviceConfiguration *v1alpha1.DeviceConfiguration,
+	_ *v1alpha1.DeviceConfiguration,
 	networkInterfaceConfiguration *v1alpha1.NetworkInterfaceConfiguration,
 	allocatedDeviceStatus *resourcev1.AllocatedDeviceStatus,
 ) (*resourcev1.AllocatedDeviceStatus, error) {
@@ -162,7 +162,7 @@ func (mcvln *Macvlan) Allocate(
 		var err error
 		allocatedDeviceStatusRes, err = mcvln.CommonConfigurator.Allocate(ctx, hostDevice, networkInterfaceConfiguration, allocatedDeviceStatusRes)
 		if err != nil {
-			return nil, fmt.Errorf("failed to allocate common network data: %v", err)
+			return nil, fmt.Errorf("failed to allocate common network data: %w", err)
 		}
 	}
 
@@ -185,7 +185,7 @@ func (mcvln *Macvlan) Configure(
 	resourceClaimDeviceStatusData := &status.ResourceClaimDeviceStatusData{}
 	err := json.Unmarshal(allocatedDeviceStatus.Data.Raw, resourceClaimDeviceStatusData)
 	if err != nil {
-		return nil, fmt.Errorf("failed to unmarshal allocated device status data: %v", err)
+		return nil, fmt.Errorf("failed to unmarshal allocated device status data: %w", err)
 	}
 
 	if resourceClaimDeviceStatusData.Device == nil {
@@ -202,7 +202,7 @@ func (mcvln *Macvlan) Configure(
 
 	nsHandle, err := netns.GetFromPath(podNetworkNamespace)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get network namespace from path %q: %v", podNetworkNamespace, err)
+		return nil, fmt.Errorf("failed to get network namespace from path %q: %w", podNetworkNamespace, err)
 	}
 	defer func() {
 		if err := nsHandle.Close(); err != nil {
@@ -235,7 +235,7 @@ func (mcvln *Macvlan) Configure(
 
 	err = netlink.LinkAdd(&macvlan)
 	if err != nil {
-		return nil, fmt.Errorf("failed to add macvlan link: %v", err)
+		return nil, fmt.Errorf("failed to add macvlan link: %w", err)
 	}
 
 	return allocatedDeviceStatusRes, nil
@@ -249,8 +249,8 @@ func (mcvln *Macvlan) Configure(
 // deleted, the kernel destroys the macvlan device inside it automatically.
 // The parent interface on the host is unaffected.
 func (mcvln *Macvlan) Release(
-	ctx context.Context,
-	podNetworkNamespace string,
+	_ context.Context,
+	_ string,
 	allocatedDeviceStatus *resourcev1.AllocatedDeviceStatus,
 ) (*resourcev1.AllocatedDeviceStatus, error) {
 	return allocatedDeviceStatus, nil

@@ -14,6 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+// Package devicenetwork implements the controller that publishes the devices
+// of the DeviceNetworks available on the node.
 package devicenetwork
 
 import (
@@ -42,7 +44,9 @@ type reconciler interface {
 	Reconcile(ctx context.Context) error
 }
 
-type DeviceNetworkController struct {
+// Controller triggers a reconciliation when a DeviceNetwork, a
+// host device or the node changes.
+type Controller struct {
 	queue workqueue.TypedRateLimitingInterface[string]
 
 	deviceNetworkReconciler reconciler
@@ -52,7 +56,8 @@ type DeviceNetworkController struct {
 	nodeSynced          cache.InformerSynced
 }
 
-func NewDeviceNetworkController(
+// NewController creates a Controller for the node.
+func NewController(
 	nodeName string,
 	networkKind string,
 	deviceNetworkInformer v1alpha1devicenetworkinformers.DeviceNetworkInformer,
@@ -60,8 +65,8 @@ func NewDeviceNetworkController(
 	deviceCache *host.DeviceCache,
 	publishResourcesFunc PublishResources,
 	deviceConfigurators map[v1alpha1.DeviceType]configurators.Configurator,
-) (*DeviceNetworkController, error) {
-	dnc := &DeviceNetworkController{
+) (*Controller, error) {
+	dnc := &Controller{
 		deviceNetworkSynced: deviceNetworkInformer.Informer().HasSynced,
 		deviceCacheSynced:   deviceCache.Informer().HasSynced,
 		nodeSynced:          nodeInformer.Informer().HasSynced,
@@ -71,7 +76,7 @@ func NewDeviceNetworkController(
 		),
 	}
 
-	deviceNetworkReconciler, err := NewDeviceNetworkReconciler(
+	deviceNetworkReconciler, err := NewReconciler(
 		nodeName,
 		networkKind,
 		nodeInformer.Lister(),
@@ -90,7 +95,7 @@ func NewDeviceNetworkController(
 		UpdateFunc: func(_, _ interface{}) { dnc.onEvent() },
 		DeleteFunc: func(_ interface{}) { dnc.onEvent() },
 	}); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to add event handler: %w", err)
 	}
 
 	if _, err := deviceCache.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
@@ -98,13 +103,15 @@ func NewDeviceNetworkController(
 		UpdateFunc: func(_, _ interface{}) { dnc.onEvent() },
 		DeleteFunc: func(_ interface{}) { dnc.onEvent() },
 	}); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to add event handler: %w", err)
 	}
 
 	return dnc, nil
 }
 
-func (dnc *DeviceNetworkController) Run(ctx context.Context, workers int) error {
+// Run waits for the caches to be synced and runs the workers until the
+// context is done.
+func (dnc *Controller) Run(ctx context.Context, workers int) error {
 	if !cache.WaitForNamedCacheSyncWithContext(
 		ctx,
 		dnc.deviceNetworkSynced,
@@ -132,12 +139,12 @@ func (dnc *DeviceNetworkController) Run(ctx context.Context, workers int) error 
 	return nil
 }
 
-func (dnc *DeviceNetworkController) runWorker(ctx context.Context) {
+func (dnc *Controller) runWorker(ctx context.Context) {
 	for dnc.processNextWorkItem(ctx) {
 	}
 }
 
-func (dnc *DeviceNetworkController) processNextWorkItem(ctx context.Context) bool {
+func (dnc *Controller) processNextWorkItem(ctx context.Context) bool {
 	key, shutdown := dnc.queue.Get()
 	if shutdown {
 		return false
@@ -156,6 +163,6 @@ func (dnc *DeviceNetworkController) processNextWorkItem(ctx context.Context) boo
 	return true
 }
 
-func (dnc *DeviceNetworkController) onEvent() {
+func (dnc *Controller) onEvent() {
 	dnc.queue.Add("Event")
 }

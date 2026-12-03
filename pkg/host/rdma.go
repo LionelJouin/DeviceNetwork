@@ -44,7 +44,7 @@ func RDMADevicesForNetdev(sysfsNetRoot, ifName string) ([]string, error) {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("failed to read RDMA devices %q: %v", ibRoot, err)
+		return nil, fmt.Errorf("failed to read RDMA devices %q: %w", ibRoot, err)
 	}
 
 	var devices []string

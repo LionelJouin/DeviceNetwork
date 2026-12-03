@@ -60,7 +60,7 @@ func newController(
 	t *testing.T,
 	initialDeviceNetworkObjects []runtime.Object,
 	initialDeviceObjects []runtime.Object,
-) (*devicenetworkfake.Clientset, *host.DeviceCache, *DeviceNetworkController, *fakeReconciler) {
+) (*devicenetworkfake.Clientset, *host.DeviceCache, *Controller, *fakeReconciler) {
 	fakeKubeClient := fake.NewSimpleClientset()
 	fakeDeviceNetworkClient := devicenetworkfake.NewSimpleClientset(initialDeviceNetworkObjects...)
 
@@ -77,7 +77,7 @@ func newController(
 		}
 	}
 
-	controller, err := NewDeviceNetworkController(
+	controller, err := NewController(
 		"node-a",
 		"DeviceNetwork",
 		deviceNetworkInformers.Devicenetwork().V1alpha1().DeviceNetworks(),
@@ -87,7 +87,7 @@ func newController(
 		nil,
 	)
 	if err != nil {
-		t.Fatal("NewDeviceNetworkController failed:", err)
+		t.Fatal("NewController failed:", err)
 	}
 
 	fr := &fakeReconciler{}

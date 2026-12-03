@@ -28,7 +28,7 @@ set -o pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
 # renovate: datasource=docker depName=renovate/renovate
-readonly RENOVATE_VERSION="45.9.1"
+readonly RENOVATE_VERSION="45.13.1"
 
 GITHUB_TOKEN="${GITHUB_TOKEN:-$(gh auth token 2>/dev/null || echo '')}"
 readonly CACHE_DIR="/tmp/devicenetwork-renovate-cache"

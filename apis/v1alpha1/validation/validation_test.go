@@ -22,9 +22,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/lioneljouin/devicenetwork/apis/v1alpha1"
-	corev1 "k8s.io/api/core/v1"
-
 	"github.com/lioneljouin/devicenetwork/apis/v1alpha1/validation"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/dynamic-resource-allocation/api"
 )
@@ -314,7 +313,7 @@ func TestValidateDeviceNetwork(t *testing.T) {
 						DeviceSelectors: []v1alpha1.DeviceSelector{
 							{
 								Name:      "selector1",
-								Selectors: []v1alpha1.Selector{v1alpha1.Selector{CEL: &v1alpha1.CELDeviceSelector{Expression: strings.ReplaceAll(expression, `""`, `"`+strings.Repeat("x", v1alpha1.CELSelectorExpressionMaxLength-len(expression)+1)+`"`)}}},
+								Selectors: []v1alpha1.Selector{{CEL: &v1alpha1.CELDeviceSelector{Expression: strings.ReplaceAll(expression, `""`, `"`+strings.Repeat("x", v1alpha1.CELSelectorExpressionMaxLength-len(expression)+1)+`"`)}}},
 							},
 						},
 						DeviceConfigurations: []v1alpha1.DeviceConfiguration{

@@ -93,7 +93,7 @@ func Start(
 
 	err := os.MkdirAll(driverPluginPath, 0750)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create plugin path %s: %v", driverPluginPath, err)
+		return nil, fmt.Errorf("failed to create plugin path %s: %w", driverPluginPath, err)
 	}
 
 	plugin, err := kubeletplugin.Start(
@@ -119,7 +119,7 @@ func Start(
 		return status.PluginRegistered, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to wait for the registration of the plugin: %w", err)
 	}
 
 	return driver, nil
@@ -134,7 +134,11 @@ func (d *Driver) Stop() {
 
 // PublishResources publishes the given resources via the DRA Kubelet plugin.
 func (d *Driver) PublishResources(ctx context.Context, resources resourceslice.DriverResources) error {
-	return d.draPlugin.PublishResources(ctx, resources)
+	if err := d.draPlugin.PublishResources(ctx, resources); err != nil {
+		return fmt.Errorf("failed to publish resources: %w", err)
+	}
+
+	return nil
 }
 
 // PrepareResourceClaims prepares the resource claims for the given pod by storing
@@ -199,12 +203,12 @@ func (d *Driver) nodePrepareResource(ctx context.Context, claim *resourcev1.Reso
 
 		resolvedDevice, err := d.deviceResolver.GetDevice(&result)
 		if err != nil {
-			return nil, fmt.Errorf("failed to get devices for claim during allocation: %v", err)
+			return nil, fmt.Errorf("failed to get devices for claim during allocation: %w", err)
 		}
 
 		device, allocatedDeviceStatus, err := d.allocateDevice(ctx, resolvedDevice)
 		if err != nil {
-			return nil, fmt.Errorf("failed to allocate device: %v", err)
+			return nil, fmt.Errorf("failed to allocate device: %w", err)
 		}
 
 		if device == nil {
@@ -226,7 +230,7 @@ func (d *Driver) nodePrepareResource(ctx context.Context, claim *resourcev1.Reso
 	)
 	if err != nil {
 		// todo: handle the error and rollback the allocation of the devices?
-		return nil, fmt.Errorf("failed to update resource claim status: %v", err)
+		return nil, fmt.Errorf("failed to update resource claim status: %w", err)
 	}
 
 	d.podResourceStore.Add(updatedResourceClaim.Status.ReservedFor[0].UID, updatedResourceClaim)
@@ -281,7 +285,7 @@ func (d *Driver) allocateDevice(
 
 	resultBytes, err := json.Marshal(resourceClaimDeviceStatusData)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to json.Marshal result (%v): %v", resourceClaimDeviceStatusData, err)
+		return nil, nil, fmt.Errorf("failed to json.Marshal result (%v): %w", resourceClaimDeviceStatusData, err)
 	}
 
 	allocatedDeviceStatus.Data = &runtime.RawExtension{
@@ -302,7 +306,7 @@ func (d *Driver) allocateDevice(
 		allocatedDeviceStatus,
 	)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to allocate device: %v", err)
+		return nil, nil, fmt.Errorf("failed to allocate device: %w", err)
 	}
 
 	allocatedDeviceStatus.Conditions = []metav1.Condition{}
@@ -337,7 +341,7 @@ func (d *Driver) allocateDevice(
 		WithDriver(allocatedDeviceStatus.Driver).
 		WithPool(allocatedDeviceStatus.Pool)
 	if allocatedDeviceStatus.ShareID != nil {
-		resourceClaimStatusDevice.WithShareID(string(*(allocatedDeviceStatus.ShareID)))
+		resourceClaimStatusDevice.WithShareID(*allocatedDeviceStatus.ShareID)
 	}
 	if allocatedDeviceStatus.Data != nil {
 		resourceClaimStatusDevice.WithData(*allocatedDeviceStatus.Data)
@@ -363,6 +367,7 @@ func (d *Driver) allocateDevice(
 	return kubeletDevice, resourceClaimStatusDevice, nil
 }
 
-func (d *Driver) WatchHealthStatus(ctx context.Context, reports chan<- kubeletplugin.DeviceHealthReport) error {
+// WatchHealthStatus is not supported by the driver.
+func (d *Driver) WatchHealthStatus(_ context.Context, _ chan<- kubeletplugin.DeviceHealthReport) error {
 	return kubeletplugin.ErrHealthNotSupported
 }

@@ -20,4 +20,9 @@ set -o pipefail
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
-go fmt ./...
+UNFORMATTED="$(gofmt -l .)"
+if [ -n "${UNFORMATTED}" ]; then
+    echo "error: files not formatted with gofmt:" >&2
+    echo "${UNFORMATTED}" >&2
+    exit 1
+fi

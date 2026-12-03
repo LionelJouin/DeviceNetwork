@@ -38,7 +38,9 @@ import (
 // PublishResources is a function type to advertise resources.
 type PublishResources func(context.Context, resourceslice.DriverResources) error
 
-type DeviceNetworkReconciler struct {
+// Reconciler publishes the devices of the node selected by the
+// DeviceNetworks.
+type Reconciler struct {
 	nodeName string
 
 	podNetworkKind string
@@ -54,7 +56,8 @@ type DeviceNetworkReconciler struct {
 	deviceConfigurators map[v1alpha1.DeviceType]configurators.Configurator
 }
 
-func NewDeviceNetworkReconciler(
+// NewReconciler creates a Reconciler for the node.
+func NewReconciler(
 	nodeName string,
 	podNetworkKind string,
 	nodeLister corev1listers.NodeLister,
@@ -62,8 +65,8 @@ func NewDeviceNetworkReconciler(
 	publishResourcesFunc PublishResources,
 	deviceCache *host.DeviceCache,
 	deviceConfigurators map[v1alpha1.DeviceType]configurators.Configurator,
-) (*DeviceNetworkReconciler, error) {
-	dnr := &DeviceNetworkReconciler{
+) (*Reconciler, error) {
+	dnr := &Reconciler{
 		nodeName:             nodeName,
 		podNetworkKind:       podNetworkKind,
 		nodeLister:           nodeLister,
@@ -76,15 +79,17 @@ func NewDeviceNetworkReconciler(
 	return dnr, nil
 }
 
-func (dnr *DeviceNetworkReconciler) Reconcile(ctx context.Context) error {
+// Reconcile computes the devices to expose from all DeviceNetworks and the
+// host devices of the node, and publishes them.
+func (dnr *Reconciler) Reconcile(ctx context.Context) error {
 	node, err := dnr.nodeLister.Get(dnr.nodeName)
 	if err != nil {
-		return fmt.Errorf("failed to get node %s: %v", dnr.nodeName, err)
+		return fmt.Errorf("failed to get node %s: %w", dnr.nodeName, err)
 	}
 
 	deviceNetworks, err := dnr.deviceNetworkLister.List(labels.ValidatedSetSelector{})
 	if err != nil {
-		return fmt.Errorf("failed to list DeviceNetworks: %v", err)
+		return fmt.Errorf("failed to list DeviceNetworks: %w", err)
 	}
 
 	driverResources := dnr.getResources(ctx, deviceNetworks, node, dnr.deviceConfigurators)
@@ -92,7 +97,7 @@ func (dnr *DeviceNetworkReconciler) Reconcile(ctx context.Context) error {
 	if dnr.publishResourcesFunc != nil {
 		err = dnr.publishResourcesFunc(ctx, driverResources)
 		if err != nil {
-			return fmt.Errorf("failed to publish resources: %v", err)
+			return fmt.Errorf("failed to publish resources: %w", err)
 		}
 	}
 
@@ -101,7 +106,7 @@ func (dnr *DeviceNetworkReconciler) Reconcile(ctx context.Context) error {
 	return nil
 }
 
-func (dnr *DeviceNetworkReconciler) getResources(
+func (dnr *Reconciler) getResources(
 	ctx context.Context,
 	deviceNetworks []*v1alpha1.DeviceNetwork,
 	currentNode *corev1.Node,
@@ -175,7 +180,7 @@ func (dnr *DeviceNetworkReconciler) getResources(
 		}
 	}
 
-	sharedCounters := []resourcev1.CounterSet{}
+	sharedCounters := make([]resourcev1.CounterSet, 0, counterSetDevices.Len())
 	for _, deviceName := range counterSetDevices.UnsortedList() {
 		sharedCounters = append(sharedCounters, resourcev1.CounterSet{
 			Name: deviceName,
@@ -198,6 +203,8 @@ func (dnr *DeviceNetworkReconciler) getResources(
 	return driverResources
 }
 
+// DeviceName returns the name of the device exposed for a host device by a
+// device configuration of a DeviceNetwork.
 func DeviceName(deviceNetworkName string, deviceConfigurationName string, deviceName string) string {
 	// todo: DeviceName("a-b", "c", "d")  collides with DeviceName("a", "b-c", "d") and deviceName can contain unallowed characters,
 	return fmt.Sprintf("%s-%s-%s", deviceNetworkName, deviceConfigurationName, deviceName)

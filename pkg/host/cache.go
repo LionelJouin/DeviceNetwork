@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+// Package host discovers the network devices of the node.
 package host
 
 import (
@@ -42,6 +43,8 @@ const (
 	kind = "Device"
 )
 
+// DeviceCache keeps the list of the network devices of the node up to date
+// and exposes it as an informer.
 type DeviceCache struct {
 	informer cache.SharedIndexInformer
 	watcher  *watch.Broadcaster
@@ -79,7 +82,7 @@ func NewDeviceCache(
 	dc.informer = cache.NewSharedIndexInformer(
 		&listWatch{
 			ListWatch: cache.ListWatch{
-				ListWithContextFunc: func(ctx context.Context, options metav1.ListOptions) (runtime.Object, error) {
+				ListWithContextFunc: func(ctx context.Context, _ metav1.ListOptions) (runtime.Object, error) {
 					devices := dc.List(ctx)
 					deviceList := &DeviceList{
 						TypeMeta: metav1.TypeMeta{
@@ -97,7 +100,7 @@ func NewDeviceCache(
 					}
 					return deviceList, nil
 				},
-				WatchFuncWithContext: func(ctx context.Context, options metav1.ListOptions) (watch.Interface, error) {
+				WatchFuncWithContext: func(_ context.Context, _ metav1.ListOptions) (watch.Interface, error) {
 					return dc.watcher.Watch()
 				},
 			},
@@ -122,7 +125,7 @@ func (dc *DeviceCache) processNextWorkItem(ctx context.Context) bool {
 	}
 	defer dc.queue.Done(key)
 
-	if err := dc.syncDevice(key); err != nil {
+	if err := dc.syncDevice(ctx, key); err != nil {
 		klog.FromContext(ctx).Error(err, "Failed to sync device", "key", key)
 		dc.queue.AddRateLimited(key)
 		return true
@@ -177,7 +180,12 @@ func (dc *DeviceCache) Broadcaster() *watch.Broadcaster {
 
 // AddEventHandler registers an event handler with the synthetic informer.
 func (dc *DeviceCache) AddEventHandler(handler cache.ResourceEventHandlerFuncs) (cache.ResourceEventHandlerRegistration, error) {
-	return dc.informer.AddEventHandler(handler)
+	registration, err := dc.informer.AddEventHandler(handler)
+	if err != nil {
+		return nil, fmt.Errorf("failed to add event handler: %w", err)
+	}
+
+	return registration, nil
 }
 
 // HasSynced returns true once the cache has completed its initial sync.
@@ -240,11 +248,11 @@ func (dc *DeviceCache) List(ctx context.Context, opts ...Option) []*Device {
 	return result.UnsortedList()
 }
 
-func (dc *DeviceCache) syncDevice(deviceKey string) error {
+func (dc *DeviceCache) syncDevice(ctx context.Context, deviceKey string) error {
 	link, err := netlink.LinkByName(deviceKey)
 	if err != nil {
 		if !errors.As(err, &netlink.LinkNotFoundError{}) {
-			return fmt.Errorf("failed to get device %s: %v", deviceKey, err)
+			return fmt.Errorf("failed to get device %s: %w", deviceKey, err)
 		}
 
 		dc.mu.Lock()
@@ -256,10 +264,10 @@ func (dc *DeviceCache) syncDevice(deviceKey string) error {
 
 		if found {
 			if err := dc.informer.GetStore().Delete(existing); err != nil {
-				return fmt.Errorf("failed to delete device %s from store: %v", deviceKey, err)
+				return fmt.Errorf("failed to delete device %s from store: %w", deviceKey, err)
 			}
 			if err := dc.watcher.Action(watch.Deleted, existing); err != nil {
-				return fmt.Errorf("failed to broadcast delete for device %s: %v", deviceKey, err)
+				return fmt.Errorf("failed to broadcast delete for device %s: %w", deviceKey, err)
 			}
 		}
 
@@ -268,7 +276,7 @@ func (dc *DeviceCache) syncDevice(deviceKey string) error {
 
 	newEntry := dc.buildDevice(link)
 
-	klog.FromContext(context.TODO()).Info("Syncing device", "key", deviceKey, "device", newEntry)
+	klog.FromContext(ctx).Info("Syncing device", "key", deviceKey, "device", newEntry)
 
 	dc.mu.Lock()
 	existing, found := dc.snapshot[deviceKey]
@@ -280,20 +288,20 @@ func (dc *DeviceCache) syncDevice(deviceKey string) error {
 			return nil
 		}
 		if err := dc.informer.GetStore().Update(newEntry); err != nil {
-			return fmt.Errorf("failed to update device %s in store: %v", deviceKey, err)
+			return fmt.Errorf("failed to update device %s in store: %w", deviceKey, err)
 		}
 		if err := dc.watcher.Action(watch.Modified, newEntry); err != nil {
-			return fmt.Errorf("failed to broadcast update for device %s: %v", deviceKey, err)
+			return fmt.Errorf("failed to broadcast update for device %s: %w", deviceKey, err)
 		}
 
 		return nil
 	}
 
 	if err := dc.informer.GetStore().Add(newEntry); err != nil {
-		return fmt.Errorf("failed to add device %s to store: %v", deviceKey, err)
+		return fmt.Errorf("failed to add device %s to store: %w", deviceKey, err)
 	}
 	if err := dc.watcher.Action(watch.Added, newEntry); err != nil {
-		return fmt.Errorf("failed to broadcast add for device %s: %v", deviceKey, err)
+		return fmt.Errorf("failed to broadcast add for device %s: %w", deviceKey, err)
 	}
 
 	return nil

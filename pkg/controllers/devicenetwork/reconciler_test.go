@@ -35,9 +35,8 @@ import (
 	resourcev1 "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/tools/cache"
-
 	corev1listers "k8s.io/client-go/listers/core/v1"
+	"k8s.io/client-go/tools/cache"
 	"k8s.io/dynamic-resource-allocation/resourceslice"
 )
 
@@ -159,7 +158,7 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Name: "node-a"},
 			}),
 			deviceNetworkLister: newDeviceNetworkLister(),
-			publishResourcesFunc: func(_ context.Context, dr resourceslice.DriverResources) error {
+			publishResourcesFunc: func(_ context.Context, _ resourceslice.DriverResources) error {
 				return nil
 			},
 			deviceCache:         newDeviceCache(t),
@@ -218,7 +217,7 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 					},
 				},
 			}),
-			publishResourcesFunc: func(_ context.Context, dr resourceslice.DriverResources) error {
+			publishResourcesFunc: func(_ context.Context, _ resourceslice.DriverResources) error {
 				return nil
 			},
 			deviceCache: newDeviceCache(t, &host.Device{
@@ -282,7 +281,7 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 					},
 				},
 			}),
-			publishResourcesFunc: func(_ context.Context, dr resourceslice.DriverResources) error {
+			publishResourcesFunc: func(_ context.Context, _ resourceslice.DriverResources) error {
 				return nil
 			},
 			deviceCache: newDeviceCache(t, &host.Device{
@@ -340,7 +339,7 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 					},
 				},
 			}),
-			publishResourcesFunc: func(_ context.Context, dr resourceslice.DriverResources) error {
+			publishResourcesFunc: func(_ context.Context, _ resourceslice.DriverResources) error {
 				return nil
 			},
 			deviceCache: newDeviceCache(t, &host.Device{
@@ -395,7 +394,7 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 					},
 				},
 			}),
-			publishResourcesFunc: func(_ context.Context, dr resourceslice.DriverResources) error {
+			publishResourcesFunc: func(_ context.Context, _ resourceslice.DriverResources) error {
 				return nil
 			},
 			deviceCache: newDeviceCache(t, &host.Device{
@@ -476,7 +475,7 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 					},
 				},
 			}),
-			publishResourcesFunc: func(_ context.Context, dr resourceslice.DriverResources) error {
+			publishResourcesFunc: func(_ context.Context, _ resourceslice.DriverResources) error {
 				return nil
 			},
 			deviceCache: newDeviceCache(t, &host.Device{
@@ -534,7 +533,7 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 				}
 			}
 
-			dnr, err := devicenetwork.NewDeviceNetworkReconciler(tt.nodeName, tt.podNetworkKind, tt.nodeLister, tt.deviceNetworkLister, publish, tt.deviceCache, tt.deviceConfigurators)
+			dnr, err := devicenetwork.NewReconciler(tt.nodeName, tt.podNetworkKind, tt.nodeLister, tt.deviceNetworkLister, publish, tt.deviceCache, tt.deviceConfigurators)
 			if err != nil {
 				t.Fatalf("could not construct receiver type: %v", err)
 			}

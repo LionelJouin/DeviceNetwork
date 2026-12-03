@@ -143,7 +143,7 @@ type DeviceSelector struct {
 	NodeSelector *v1.NodeSelector `json:"nodeSelector,omitempty"`
 }
 
-// DeviceSelector must have exactly one field set.
+// Selector must have exactly one field set.
 type Selector struct {
 	// CEL contains a CEL expression for selecting a device.
 	//
@@ -231,7 +231,7 @@ type DeviceConfiguration struct {
 // DeviceType represents the type of configuration for
 // the selected host network device.
 //
-// +enum
+// +enum.
 type DeviceType string
 
 const (
@@ -250,7 +250,7 @@ type HostDevice struct {
 }
 
 // MacvlanMode represents the mode of the created Macvlan interface.
-// +enum
+// +enum.
 type MacvlanMode string
 
 const (
@@ -292,7 +292,7 @@ type NetworkInterfaceConfiguration struct {
 }
 
 // IPAMProvider represents the provider of IP address management for the created network interface.
-// +enum
+// +enum.
 type IPAMProvider string
 
 const (
@@ -314,6 +314,7 @@ type IPAM struct {
 	Random *RandomIPAM `json:"random,omitempty"`
 }
 
+// RandomIPAM is the configuration of the Random IPAM provider.
 type RandomIPAM struct {
 	// CIDR is the CIDR from which the random IP address will be assigned.
 	CIDR string `json:"cidr,omitempty"`

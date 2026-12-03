@@ -1,0 +1,65 @@
+# Copyright 2026 The Kubernetes Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Findings of "trivy config" (hack/verify-manifests-trivy.sh) that are accepted.
+misconfigurations:
+  # By design: the driver moves network interfaces between the network
+  # namespaces of the node and of the pods.
+  - id: KSV-0017
+    statement: Privileged is needed to enter and change network namespaces.
+  - id: KSV-0009
+    statement: The host network is needed to see the interfaces of the node.
+  - id: KSV-0010
+    statement: The host PID namespace is needed to reach the pod network namespaces.
+  - id: KSV-0023
+    statement: The NRI socket, the kubelet plugin directories and /run/netns are host paths.
+
+  # Consequences of running privileged: these settings have no effect on a
+  # privileged container, or cannot be set on one.
+  - id: KSV-0001
+    statement: allowPrivilegeEscalation cannot be false on a privileged container.
+  - id: KSV-0003
+    statement: Dropping capabilities has no effect on a privileged container.
+  - id: KSV-0004
+    statement: Dropping capabilities has no effect on a privileged container.
+  - id: KSV-0106
+    statement: Dropping capabilities has no effect on a privileged container.
+  - id: KSV-0012
+    statement: The driver runs as root to configure the network.
+  - id: KSV-0020
+    statement: The driver runs as root to configure the network.
+  - id: KSV-0021
+    statement: The driver runs as root to configure the network.
+  - id: KSV-0118
+    statement: The driver runs as root to configure the network.
+  - id: KSV-0030
+    statement: A seccomp profile is not applied to a privileged container.
+  - id: KSV-0104
+    statement: A seccomp profile is not applied to a privileged container.
+
+  # Not fixed yet: to remove when the manifest is hardened.
+  - id: KSV-0110
+    statement: The manifest has no namespace of its own yet.
+  - id: KSV-0013
+    statement: No image is released yet, the manifest points to a local registry.
+  - id: KSV-0125
+    statement: No image is released yet, the manifest points to a local registry.
+  - id: KSV-0011
+    statement: Resource requests and limits are not measured yet.
+  - id: KSV-0015
+    statement: Resource requests and limits are not measured yet.
+  - id: KSV-0016
+    statement: Resource requests and limits are not measured yet.
+  - id: KSV-0018
+    statement: Resource requests and limits are not measured yet.

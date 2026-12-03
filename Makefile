@@ -38,7 +38,7 @@ else
 	go test $$(go list ./... | grep -v /test/e2e) -race -count=1 -coverprofile=_output/coverage.out
 endif
 
-.PHONY: .build-image
+.PHONY: build-image
 build-image:
 	docker build -t devicenetwork:$(VERSION) -f ./build/Dockerfile .
 

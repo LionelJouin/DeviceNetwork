@@ -1,0 +1,70 @@
+# Copyright 2026 The Kubernetes Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+version: "2"
+
+linters:
+  enable:
+    - bodyclose
+    - contextcheck
+    - copyloopvar
+    - dupword
+    - durationcheck
+    - errchkjson
+    - errname
+    - errorlint
+    - exhaustive
+    - forcetypeassert
+    - ginkgolinter
+    - gocritic
+    - godot
+    - gosec
+    - loggercheck
+    - misspell
+    - nakedret
+    - nilerr
+    - noctx
+    - nolintlint
+    - prealloc
+    - revive
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - wastedassign
+    - whitespace
+    - wrapcheck
+  settings:
+    # A switch with a default case handles all the values.
+    exhaustive:
+      default-signifies-exhaustive: true
+    # A nolint comment names its linter and gives its reason.
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    rules:
+      # Ginkgo and Gomega are meant to be dot-imported.
+      - linters:
+          - revive
+        path: test/e2e/
+        text: "^dot-imports:"
+
+formatters:
+  enable:
+    - gci
+    - gofmt
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

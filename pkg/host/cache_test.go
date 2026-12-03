@@ -18,6 +18,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -46,7 +47,7 @@ import (
 // collect.
 func TestMain(m *testing.M) {
 	if os.Getuid() == 0 && os.Getenv("IN_TEST_NETNS") == "" {
-		cmd := exec.Command(os.Args[0], os.Args[1:]...)
+		cmd := exec.CommandContext(context.Background(), os.Args[0], os.Args[1:]...) //nolint:gosec // re-executes the test binary itself
 		cmd.Env = append(os.Environ(), "IN_TEST_NETNS=1")
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
@@ -54,7 +55,8 @@ func TestMain(m *testing.M) {
 			Cloneflags: syscall.CLONE_NEWNET | syscall.CLONE_NEWNS | syscall.CLONE_NEWCGROUP,
 		}
 		if err := cmd.Run(); err != nil {
-			if exitErr, ok := err.(*exec.ExitError); ok {
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) {
 				os.Exit(exitErr.ExitCode())
 			}
 			fmt.Fprintf(os.Stderr, "re-exec in netns failed: %v\n", err)
@@ -87,7 +89,7 @@ func TestMain(m *testing.M) {
 		// Mount a fresh cgroupfs in the new cgroup namespace (CLONE_NEWCGROUP)
 		// so the Go runtime and test framework can access cgroup files without
 		// touching or depending on the host cgroup hierarchy.
-		if err := os.MkdirAll("/sys/fs/cgroup", 0o755); err != nil {
+		if err := os.MkdirAll("/sys/fs/cgroup", 0o750); err != nil {
 			fmt.Fprintf(os.Stderr, "failed to create /sys/fs/cgroup: %v\n", err)
 			os.Exit(1)
 		}
@@ -150,7 +152,7 @@ func TestEventHandlers(t *testing.T) {
 	// rdmaSysfsRoot exposes an RDMA device under device/infiniband for dntst0;
 	// plainSysfsRoot exposes none, so the same interface is not RDMA-capable.
 	rdmaSysfsRoot := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(rdmaSysfsRoot, rdmaCapableIf, "device", "infiniband", "mlx5_0"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(rdmaSysfsRoot, rdmaCapableIf, "device", "infiniband", "mlx5_0"), 0o750); err != nil {
 		t.Fatalf("failed to create fake RDMA sysfs: %v", err)
 	}
 	plainSysfsRoot := t.TempDir()
@@ -164,7 +166,7 @@ func TestEventHandlers(t *testing.T) {
 	}
 
 	expectedDevices := func(rdmaCapable bool) []*Device {
-		var devices []*Device
+		devices := make([]*Device, 0, len(netInfo.NICs))
 		for _, nic := range netInfo.NICs {
 			link, err := netlink.LinkByName(nic.Name)
 			if err != nil {

@@ -46,7 +46,7 @@ const (
 	// The value type of this attribute is string.
 	// This attribute is always present for devices created from a DeviceNetwork.
 	NetworkInterfaceAttributePodNetworkKind NetworkInterfaceAttribute = NetworkInterfaceAttribute(multinetworkv1alpha1.StandardDeviceAttributePodNetworkKind)
-	// DeviceConfiguration represents the configuration name in the DeviceNetwork
+	// NetworkInterfaceAttributeDeviceConfiguration represents the configuration name in the DeviceNetwork
 	// object used to configure this device.
 	// The value type of this attribute is string.
 	// This attribute is always present for devices created from a DeviceNetwork.
@@ -60,7 +60,7 @@ const (
 	// This attribute is always present for devices created from a HostNetworkDevice.
 	NetworkInterfaceAttributeHostDeviceName NetworkInterfaceAttribute = NetworkInterfaceAttributePrefix + "/" + "hostDeviceName"
 
-	// NetworkInterfaceAttributeMaxVirtualInterfaces represents the maximum number of virtual interfaces that can be
+	// NetworkInterfaceCapacityMaxVirtualInterfaces represents the maximum number of virtual interfaces that can be
 	// created based on a single host device.
 	// The value type of this attribute is int64.
 	// This capacity attribute is always present for virtual devices created from a HostNetworkDevice.

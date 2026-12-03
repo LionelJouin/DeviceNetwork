@@ -28,7 +28,7 @@ const (
 func randomName() string {
 	b := make([]byte, ifNameRandomLen)
 	for i := range b {
-		b[i] = byte(rand.IntN(256))
+		b[i] = byte(rand.IntN(256)) //nolint:gosec // not a secret
 	}
 
 	return hex.EncodeToString(b)[:ifNameRandomLen]

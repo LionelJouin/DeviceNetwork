@@ -24,6 +24,7 @@ type listOption struct {
 	selectors []v1alpha1.Selector
 }
 
+// Option configures the listing of the devices.
 type Option func(*listOption)
 
 // WithSelectors sets the selectors to filter the list of devices.

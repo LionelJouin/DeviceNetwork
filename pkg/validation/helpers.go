@@ -13,6 +13,8 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 */
+
+// Package validation contains validation helpers for Kubernetes API types.
 package validation
 
 import (
@@ -34,7 +36,7 @@ const (
 	uniquenessCovered
 )
 
-// validateItems validates each item in a slice.
+// ValidateItems validates each item in a slice.
 func ValidateItems[T any](slice []T, validateItem func(T, *field.Path) field.ErrorList, fldPath *field.Path, opts ...validationOption) field.ErrorList {
 	var allErrs field.ErrorList
 	for i, item := range slice {
@@ -48,7 +50,7 @@ func ValidateItems[T any](slice []T, validateItem func(T, *field.Path) field.Err
 	return allErrs
 }
 
-// validateSet ensures that a slice contains no duplicates, does not
+// ValidateSet ensures that a slice contains no duplicates, does not
 // exceed a certain maximum size and that all entries are valid.
 func ValidateSet[T any, K comparable](slice []T, maxSize int, validateItem func(item T, fldPath *field.Path) field.ErrorList, itemKey func(T) K, fldPath *field.Path, opts ...validationOption) field.ErrorList {
 	if maxSize >= 0 && len(slice) > maxSize {

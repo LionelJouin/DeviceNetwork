@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/lioneljouin/devicenetwork/apis/v1alpha1"
 	"github.com/lioneljouin/devicenetwork/pkg/configurators"
@@ -109,9 +110,12 @@ func deviceStatusClaim(driver string, raw []byte) *resourcev1.ResourceClaim {
 // the given driver selecting the given device type. A nil deviceType
 // simulates a status whose device type was never set.
 func claimWithDeviceType(driver string, deviceType *v1alpha1.DeviceType) *resourcev1.ResourceClaim {
-	raw, _ := json.Marshal(&status.ResourceClaimDeviceStatusData{
+	raw, err := json.Marshal(&status.ResourceClaimDeviceStatusData{
 		DeviceConfiguration: &v1alpha1.DeviceConfiguration{DeviceType: deviceType},
 	})
+	if err != nil {
+		panic(err)
+	}
 
 	return deviceStatusClaim(driver, raw)
 }
@@ -243,6 +247,7 @@ func Test_configurationProcess_concurrentAccess(t *testing.T) {
 	}()
 
 	for !cp.isDone() {
+		time.Sleep(time.Millisecond)
 	}
 
 	<-done

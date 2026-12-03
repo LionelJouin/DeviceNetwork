@@ -41,7 +41,7 @@ E2E_DIR="${E2E_DIR:-${PROJECT_DIR}/_output/e2e}"
 ALPINE_RELEASE="${ALPINE_RELEASE:-3.24.4}"
 ALPINE_VERSION="${ALPINE_RELEASE%.*}"
 # renovate: datasource=github-releases depName=k3s-io/k3s
-K3S_VERSION="${K3S_VERSION:-v1.37.2+k3s1}"
+K3S_VERSION="${K3S_VERSION:-v1.37.3+k3s1}"
 VM_MEMORY="${VM_MEMORY:-4096}"
 VM_CPUS="${VM_CPUS:-4}"
 SSH_PORT="${SSH_PORT:-2222}"
@@ -193,6 +193,7 @@ fetch_ernic() {
     echo "  Downloading rocm-ernic (${ERNIC_COMMIT:0:7})..."
     local tmpdir deb
     tmpdir=$(mktemp -d)
+    # shellcheck disable=SC2064 # expanded now on purpose: tmpdir is local
     trap "rm -rf $tmpdir" RETURN
 
     curl -fsSL -o "$tmpdir/SHA256SUMS" "${ERNIC_RELEASE_URL}/SHA256SUMS"
@@ -233,6 +234,7 @@ stop_ernic() {
 make_seed_iso() {
     local tmpdir
     tmpdir=$(mktemp -d)
+    # shellcheck disable=SC2064 # expanded now on purpose: tmpdir is local
     trap "rm -rf $tmpdir" RETURN
 
 
@@ -342,7 +344,7 @@ launch_qemu() {
 
     local qemu_args=(
         qemu-system-x86_64
-        -machine q35,accel=kvm
+        -machine "q35,accel=kvm"
         -cpu host
         -m "$VM_MEMORY"
         -smp "${VM_CPUS},sockets=2,cores=${cpus_per_node},threads=1"
@@ -358,7 +360,7 @@ launch_qemu() {
         -drive "file=${image},if=none,id=disk0,format=qcow2"
         -device "virtio-blk-pci,drive=disk0,bus=pcie.0"
         -netdev "user,id=mgmt,hostfwd=tcp::${SSH_PORT}-:22,hostfwd=tcp::${API_PORT}-:6443"
-        -device virtio-net-pci,netdev=mgmt,bus=pcie.0
+        -device "virtio-net-pci,netdev=mgmt,bus=pcie.0"
     )
 
     local nic_idx=0
@@ -414,7 +416,7 @@ cmd_up() {
     echo "=== Starting e2e cluster ==="
     mkdir -p "$E2E_DIR"
 
-    if ! qemu-system-x86_64 -device help 2>/dev/null | grep -q '"vfio-user-pci"'; then
+    if ! grep -q '"vfio-user-pci"' < <(qemu-system-x86_64 -device help 2>/dev/null); then
         echo "ERROR: this QEMU has no vfio-user-pci device (QEMU >= 10.1 is required)."
         return 1
     fi
@@ -513,7 +515,7 @@ cmd_up() {
         cmd_down
         return 1
     fi
-    echo "$ionic_devs" | sed 's/^/    /'
+    awk '{print "    " $0}' <<< "$ionic_devs"
 
     scp_from "/etc/rancher/k3s/k3s.yaml" "$KUBECONFIG_PATH"
     sed -i "s|127.0.0.1:6443|127.0.0.1:${API_PORT}|g" "$KUBECONFIG_PATH"
@@ -583,7 +585,7 @@ cmd_deploy() {
         | ssh_cmd "k3s kubectl apply -f -"
 
     echo "  Waiting for DaemonSet rollout..."
-    ssh_cmd "k3s kubectl rollout status daemonset/devicenetwork --timeout=120s" || true
+    ssh_cmd "k3s kubectl rollout status daemonset/devicenetwork --timeout=120s"
 
     echo "=== DeviceNetwork deployed ==="
 }

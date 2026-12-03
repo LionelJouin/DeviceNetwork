@@ -18,13 +18,13 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
 # renovate: datasource=docker depName=golangci/golangci-lint
 readonly VERSION="v2.15.0"
 
-cd "$(git rev-parse --show-toplevel)" || exit 1
-
 docker run --rm \
-    -v $(pwd):/app \
-    -w "/app" \
-    "golangci/golangci-lint:$VERSION" \
+    -v "$(pwd):/app" \
+    -w /app \
+    "golangci/golangci-lint:${VERSION}" \
     golangci-lint run

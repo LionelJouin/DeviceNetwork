@@ -22,7 +22,7 @@ SCRIPT_ROOT=$(dirname "${BASH_SOURCE[0]}")/..
 OUTPUT_PKG="github.com/lioneljouin/devicenetwork"
 
 go run sigs.k8s.io/controller-tools/cmd/controller-gen \
-	crd \
+	crd:headerFile="${SCRIPT_ROOT}/hack/boilerplate.yaml.txt" \
 	paths="${OUTPUT_PKG}/apis/..." \
 	output:crd:artifacts:config=deployment
 
@@ -36,12 +36,12 @@ go run k8s.io/code-generator/cmd/client-gen \
 	--input "${OUTPUT_PKG}/apis/v1alpha1" \
 	--output-dir "pkg/client/clientset" \
 	--output-pkg "${OUTPUT_PKG}/pkg/client/clientset" \
-	--go-header-file ${SCRIPT_ROOT}/hack/boilerplate.go.txt
+	--go-header-file "${SCRIPT_ROOT}/hack/boilerplate.go.txt"
 
 go run k8s.io/code-generator/cmd/lister-gen \
 	--output-dir "pkg/client/listers" \
 	--output-pkg "${OUTPUT_PKG}/pkg/client/listers" \
-	--go-header-file ${SCRIPT_ROOT}/hack/boilerplate.go.txt \
+	--go-header-file "${SCRIPT_ROOT}/hack/boilerplate.go.txt" \
 	"${OUTPUT_PKG}/apis/v1alpha1"
 
 go run k8s.io/code-generator/cmd/informer-gen \
@@ -49,9 +49,10 @@ go run k8s.io/code-generator/cmd/informer-gen \
 	--listers-package "${OUTPUT_PKG}/pkg/client/listers" \
 	--output-dir "pkg/client/informers" \
 	--output-pkg "${OUTPUT_PKG}/pkg/client/informers" \
-	--go-header-file ${SCRIPT_ROOT}/hack/boilerplate.go.txt \
+	--go-header-file "${SCRIPT_ROOT}/hack/boilerplate.go.txt" \
 	"${OUTPUT_PKG}/apis/v1alpha1"
 
 go run k8s.io/code-generator/cmd/register-gen \
 	--output-file "zz_generated.register.go" \
+	--go-header-file "${SCRIPT_ROOT}/hack/boilerplate.go.txt" \
 	"${OUTPUT_PKG}/apis/v1alpha1"

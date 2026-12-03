@@ -13,6 +13,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 */
+
 package validation
 
 import (
@@ -26,9 +27,9 @@ import (
 
 // pkg/apis/core/validation/validation.go
 
-// ValidateNodeSelectorTerm tests that the specified node selector term has valid data
+// ValidateNodeSelectorTerm tests that the specified node selector term has valid data.
 func ValidateNodeSelectorTerm(term corev1.NodeSelectorTerm, allowInvalidLabelValueInRequiredNodeAffinity bool, fldPath *field.Path) field.ErrorList {
-	allErrs := field.ErrorList{}
+	allErrs := make(field.ErrorList, 0, len(term.MatchExpressions)+len(term.MatchFields))
 
 	for j, req := range term.MatchExpressions {
 		allErrs = append(allErrs, ValidateNodeSelectorRequirement(req, allowInvalidLabelValueInRequiredNodeAffinity, fldPath.Child("matchExpressions").Index(j))...)
@@ -41,7 +42,7 @@ func ValidateNodeSelectorTerm(term corev1.NodeSelectorTerm, allowInvalidLabelVal
 	return allErrs
 }
 
-// ValidateNodeSelector tests that the specified nodeSelector fields has valid data
+// ValidateNodeSelector tests that the specified nodeSelector fields has valid data.
 func ValidateNodeSelector(nodeSelector *corev1.NodeSelector, allowInvalidLabelValueInRequiredNodeAffinity bool, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
@@ -57,7 +58,7 @@ func ValidateNodeSelector(nodeSelector *corev1.NodeSelector, allowInvalidLabelVa
 	return allErrs
 }
 
-// ValidateNodeSelectorRequirement tests that the specified NodeSelectorRequirement fields has valid data
+// ValidateNodeSelectorRequirement tests that the specified NodeSelectorRequirement fields has valid data.
 func ValidateNodeSelectorRequirement(rq corev1.NodeSelectorRequirement, allowInvalidLabelValueInRequiredNodeAffinity bool, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 	switch rq.Operator {
@@ -98,7 +99,7 @@ var nodeFieldSelectorValidators = map[string]func(string, bool) []string{
 	metav1.ObjectNameField: ValidateNodeName,
 }
 
-// ValidateNodeFieldSelectorRequirement tests that the specified NodeSelectorRequirement fields has valid data
+// ValidateNodeFieldSelectorRequirement tests that the specified NodeSelectorRequirement fields has valid data.
 func ValidateNodeFieldSelectorRequirement(req corev1.NodeSelectorRequirement, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 

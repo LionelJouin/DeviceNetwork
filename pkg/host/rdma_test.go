@@ -28,7 +28,7 @@ import (
 func TestRDMADevicesForNetdev(t *testing.T) {
 	mkdir := func(elem ...string) {
 		t.Helper()
-		if err := os.MkdirAll(filepath.Join(elem...), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(elem...), 0o750); err != nil {
 			t.Fatalf("failed to create sysfs dir: %v", err)
 		}
 	}
@@ -54,7 +54,7 @@ func TestRDMADevicesForNetdev(t *testing.T) {
 	// it fails with an error other than "not exist".
 	fileRoot := t.TempDir()
 	mkdir(fileRoot, "eth0", "device")
-	if err := os.WriteFile(filepath.Join(fileRoot, "eth0", "device", "infiniband"), nil, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(fileRoot, "eth0", "device", "infiniband"), nil, 0o600); err != nil {
 		t.Fatalf("failed to create infiniband file: %v", err)
 	}
 

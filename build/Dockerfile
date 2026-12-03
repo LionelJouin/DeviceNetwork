@@ -26,8 +26,9 @@ COPY . .
 
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-extldflags -static" -o devicenetwork ./cmd
 
-FROM alpine:3.24
+# The binary is static: nothing else is needed in the image.
+FROM scratch
 
-COPY --from=build /app/devicenetwork .
+COPY --from=build /app/devicenetwork /devicenetwork
 
-CMD ["./devicenetwork", "run"]
+CMD ["/devicenetwork", "run"]

@@ -226,7 +226,10 @@ func TestMacvlan_Allocate(t *testing.T) {
 }
 
 func getRawExtension(resourceClaimDeviceStatusData *status.ResourceClaimDeviceStatusData) *kruntime.RawExtension {
-	resultBytes, _ := json.Marshal(resourceClaimDeviceStatusData)
+	resultBytes, err := json.Marshal(resourceClaimDeviceStatusData)
+	if err != nil {
+		panic(err)
+	}
 	return &kruntime.RawExtension{
 		Raw: resultBytes,
 	}

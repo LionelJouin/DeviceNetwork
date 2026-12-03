@@ -24,10 +24,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lioneljouin/devicenetwork/apis/v1alpha1"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-
-	"github.com/lioneljouin/devicenetwork/apis/v1alpha1"
 	v1 "k8s.io/api/core/v1"
 	resourcev1 "k8s.io/api/resource/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -39,6 +38,8 @@ import (
 
 // execInPod runs command in the given container of a pod and returns its
 // stdout and stderr.
+//
+//nolint:unparam // all specs use the same namespace for now
 func execInPod(ctx context.Context, namespace, podName, containerName string, command []string) (string, string, error) {
 	req := kubeClient.CoreV1().RESTClient().Post().
 		Resource("pods").

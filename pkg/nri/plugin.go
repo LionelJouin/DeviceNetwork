@@ -14,6 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+// Package nri implements the NRI plugin that configures the claimed devices in
+// the network namespace of the pods.
 package nri
 
 import (
@@ -37,6 +39,7 @@ type PodResourceStore interface {
 	Delete(podUID types.UID)
 }
 
+// Plugin is the NRI plugin of the driver.
 type Plugin struct {
 	stub                   stub.Stub
 	pluginName             string
@@ -49,6 +52,7 @@ type Plugin struct {
 	mu                     sync.Mutex
 }
 
+// NewPlugin creates the NRI plugin.
 func NewPlugin(
 	pluginName string,
 	pluginIndex string,
@@ -66,6 +70,8 @@ func NewPlugin(
 	}
 }
 
+// Run registers the plugin to the container runtime and serves its requests
+// until the context is done.
 func (p *Plugin) Run(ctx context.Context) error {
 	opts := []stub.Option{
 		stub.WithPluginName(p.pluginName),
@@ -75,19 +81,21 @@ func (p *Plugin) Run(ctx context.Context) error {
 	var err error
 	p.stub, err = stub.New(p, opts...)
 	if err != nil {
-		return fmt.Errorf("failed to create plugin stub: %v", err)
+		return fmt.Errorf("failed to create plugin stub: %w", err)
 	}
 
 	p.runContext = ctx
 
 	err = p.stub.Run(ctx)
 	if err != nil {
-		return fmt.Errorf("plugin exited with error: %v", err)
+		return fmt.Errorf("plugin exited with error: %w", err)
 	}
 
 	return nil
 }
 
+// RunPodSandbox is called when a pod sandbox is started.
+// It starts the configuration of the devices claimed by the pod.
 func (p *Plugin) RunPodSandbox(
 	ctx context.Context,
 	pod *api.PodSandbox,
@@ -116,7 +124,7 @@ func (p *Plugin) RunPodSandbox(
 	p.configurationProcesses[types.UID(pod.Uid)] = process
 	p.mu.Unlock()
 
-	go process.run(p.runContext)
+	go process.run(p.runContext) //nolint:contextcheck // the configuration outlives the RunPodSandbox request
 
 	return nil
 }
@@ -158,6 +166,8 @@ func getNetworkNamespace(pod *api.PodSandbox) string {
 	return ""
 }
 
+// RemovePodSandbox is called when a pod sandbox is removed.
+// It stops the configuration of the devices of the pod if it is still running.
 func (p *Plugin) RemovePodSandbox(
 	ctx context.Context,
 	pod *api.PodSandbox,

@@ -14,6 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+// Package configurators implements the device types of a DeviceNetwork: how a
+// host device is exposed, allocated, configured in a pod and released.
 package configurators
 
 import (
@@ -27,6 +29,7 @@ import (
 	resourcev1 "k8s.io/api/resource/v1"
 )
 
+// Configurator implements a device type.
 type Configurator interface {
 	// IsSupported reports whether the given host device can be configured
 	// according to the given DeviceConfiguration.
@@ -75,12 +78,15 @@ type Configurator interface {
 	) (*resourcev1.AllocatedDeviceStatus, error)
 }
 
+// CommonConfigurator implements what the device types have in common.
 type CommonConfigurator struct {
 }
 
+// Allocate adds the network data (interface name, IP addresses) to the
+// allocated device status.
 func (c *CommonConfigurator) Allocate(
-	ctx context.Context,
-	hostDevice *host.Device,
+	_ context.Context,
+	_ *host.Device,
 	networkInterfaceConfiguration *v1alpha1.NetworkInterfaceConfiguration,
 	allocatedDeviceStatus *resourcev1.AllocatedDeviceStatus,
 ) (*resourcev1.AllocatedDeviceStatus, error) {
@@ -112,13 +118,13 @@ func (c *CommonConfigurator) Allocate(
 
 			_, netIP, err := net.ParseCIDR(ipam.Random.CIDR)
 			if err != nil {
-				return nil, fmt.Errorf("invalid random IPAM CIDR: %v", err)
+				return nil, fmt.Errorf("invalid random IPAM CIDR: %w", err)
 			}
 
 			// generate a random IP address within the CIDR
 			randomIP, err := generateRandomIP(netIP)
 			if err != nil {
-				return nil, fmt.Errorf("failed to generate random IP: %v", err)
+				return nil, fmt.Errorf("failed to generate random IP: %w", err)
 			}
 
 			ones, _ := netIP.Mask.Size()
@@ -145,7 +151,7 @@ func generateRandomIP(netIP *net.IPNet) (net.IP, error) {
 		allOne := true
 
 		for i := range ip {
-			hostBits := byte(rand.IntN(256)) & ^netIP.Mask[i]
+			hostBits := byte(rand.IntN(256)) & ^netIP.Mask[i] //nolint:gosec // not a secret
 			ip[i] |= hostBits
 
 			if hostBits != 0 {
@@ -165,9 +171,9 @@ func generateRandomIP(netIP *net.IPNet) (net.IP, error) {
 
 // Release releases the device.
 func (c *CommonConfigurator) Release(
-	ctx context.Context,
-	podNetworkNamespace string,
-	allocatedDeviceStatus *resourcev1.AllocatedDeviceStatus,
+	_ context.Context,
+	_ string,
+	_ *resourcev1.AllocatedDeviceStatus,
 ) (*resourcev1.AllocatedDeviceStatus, error) {
 	return nil, nil
 }

@@ -20,23 +20,21 @@ set -o pipefail
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
-DIFFROOT="$(pwd)"
-TMP_DIFFROOT="$(mktemp -d)"
+# The code is generated in a copy of the repository, which is then compared
+# with the working tree.
+COPY="$(mktemp -d)"
+trap 'rm -rf "${COPY}"' EXIT
 
-cleanup() {
-    rm -rf "${TMP_DIFFROOT}"
-}
-trap cleanup EXIT
+tar --exclude=./.git --exclude=./_output -cf - . | tar -xf - -C "${COPY}"
 
-cp -a "${DIFFROOT}"/{apis,pkg,deployment} "${TMP_DIFFROOT}/"
+(cd "${COPY}" && hack/update-codegen.sh)
 
-hack/update-codegen.sh
-
-if diff -Naupr "${TMP_DIFFROOT}/apis" "${DIFFROOT}/apis" && \
-   diff -Naupr "${TMP_DIFFROOT}/pkg/client" "${DIFFROOT}/pkg/client" && \
-   diff -Naupr "${TMP_DIFFROOT}/deployment" "${DIFFROOT}/deployment"; then
-    echo "codegen is up to date."
-else
+if ! diff -Naupr . "${COPY}" --exclude=.git --exclude=_output; then
     echo "error: codegen is out of date. Please run hack/update-codegen.sh" >&2
+    exit 1
+fi
+
+if ! go mod tidy -diff; then
+    echo "error: go.mod or go.sum is out of date. Please run go mod tidy" >&2
     exit 1
 fi

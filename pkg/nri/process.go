@@ -151,7 +151,7 @@ func (cp *configurationProcess) configureResourceClaim(ctx context.Context, clai
 
 		err := json.Unmarshal(deviceStatus.Data.Raw, resourceClaimDeviceStatusData)
 		if err != nil {
-			return fmt.Errorf("failed to unmarshal allocated device status data: %v", err)
+			return fmt.Errorf("failed to unmarshal allocated device status data: %w", err)
 		}
 
 		if resourceClaimDeviceStatusData.DeviceConfiguration == nil {
@@ -167,7 +167,7 @@ func (cp *configurationProcess) configureResourceClaim(ctx context.Context, clai
 
 		_, err = configuration.Configure(ctx, cp.podNetworkNamespace, &deviceStatus)
 		if err != nil {
-			return fmt.Errorf("failed to configure device: %v", err)
+			return fmt.Errorf("failed to configure device: %w", err)
 		}
 	}
 	return nil

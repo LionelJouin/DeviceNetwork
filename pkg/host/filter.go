@@ -24,6 +24,7 @@ import (
 	"github.com/lioneljouin/devicenetwork/apis/v1alpha1"
 )
 
+// EvalDevices returns the devices matching the CEL expression.
 func EvalDevices(ctx context.Context, expression string, devices []*Device) ([]*Device, error) {
 	program, err := celProgram(expression)
 	if err != nil {

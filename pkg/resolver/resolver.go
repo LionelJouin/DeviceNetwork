@@ -14,6 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+// Package resolver finds the DeviceNetwork, the device configuration and the
+// host device behind an allocated device.
 package resolver
 
 import (
@@ -51,6 +53,7 @@ type Resolver struct {
 	deviceCache *host.DeviceCache
 }
 
+// Device is an allocated device with everything it was created from.
 type Device struct {
 	DeviceRequestAllocationResult *resourcev1.DeviceRequestAllocationResult
 	DeviceNetwork                 *v1alpha1.DeviceNetwork
@@ -59,6 +62,7 @@ type Device struct {
 	HostDevice                    *host.Device
 }
 
+// NewResolver creates a Resolver.
 func NewResolver(
 	podNetworkKind string,
 	resourceSliceInformer resourceinformers.ResourceSliceInformer,
@@ -98,7 +102,8 @@ func NewResolver(
 	return r, nil
 }
 
-func (r *Resolver) Run(ctx context.Context, workers int) error {
+// Run waits for the caches to be synced.
+func (r *Resolver) Run(ctx context.Context, _ int) error {
 	if !cache.WaitForNamedCacheSyncWithContext(
 		ctx,
 		r.resourceSliceSynced,
@@ -112,12 +117,13 @@ func (r *Resolver) Run(ctx context.Context, workers int) error {
 	return nil
 }
 
+// GetDevice returns the Device of an allocation result.
 func (r *Resolver) GetDevice(
 	deviceRequestAllocationResult *resourcev1.DeviceRequestAllocationResult,
 ) (*Device, error) {
 	deviceNetwork, deviceConfiguration, exposedDevice, hostDevice, err := r.getDeviceNetworkForDevice(deviceRequestAllocationResult)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get device network for device %s.%s.%s: %v", deviceRequestAllocationResult.Driver, deviceRequestAllocationResult.Pool, deviceRequestAllocationResult.Device, err)
+		return nil, fmt.Errorf("failed to get device network for device %s.%s.%s: %w", deviceRequestAllocationResult.Driver, deviceRequestAllocationResult.Pool, deviceRequestAllocationResult.Device, err)
 	}
 
 	return &Device{
@@ -136,7 +142,7 @@ func (r *Resolver) getDeviceNetworkForDevice(
 
 	objs, err := r.resourceSliceIndexer.ByIndex(deviceIDIndex, key)
 	if err != nil || len(objs) == 0 {
-		return nil, nil, nil, nil, fmt.Errorf("no device found for deviceID %s: %v", key, err)
+		return nil, nil, nil, nil, fmt.Errorf("no device found for deviceID %s: %w", key, err)
 	}
 
 	slice, ok := objs[0].(*resourcev1.ResourceSlice)
@@ -175,12 +181,12 @@ func (r *Resolver) getDeviceNetworkForDevice(
 
 	hostDevice, err := r.deviceCache.Get(*hostDeviceName.StringValue)
 	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("failed to get host device %s: %v", *hostDeviceName.StringValue, err)
+		return nil, nil, nil, nil, fmt.Errorf("failed to get host device %s: %w", *hostDeviceName.StringValue, err)
 	}
 
 	deviceNetwork, err := r.deviceNetworkLister.Get(*podNetwork.StringValue)
 	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("failed to get device network %s: %v", *podNetwork.StringValue, err)
+		return nil, nil, nil, nil, fmt.Errorf("failed to get device network %s: %w", *podNetwork.StringValue, err)
 	}
 
 	var deviceConfiguration *v1alpha1.DeviceConfiguration

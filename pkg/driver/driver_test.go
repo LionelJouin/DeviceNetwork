@@ -228,7 +228,10 @@ func TestDriver_PrepareResourceClaims(t *testing.T) {
 			Device:              hostDev.DeepCopy(),
 			DeviceConfiguration: devConfig.DeepCopy(),
 		}
-		raw, _ := json.Marshal(statusData)
+		raw, err := json.Marshal(statusData)
+		if err != nil {
+			panic(err)
+		}
 		return resourcev1.AllocatedDeviceStatus{
 			Driver:      driver,
 			Pool:        pool,
@@ -281,7 +284,7 @@ func TestDriver_PrepareResourceClaims(t *testing.T) {
 				"c1": {makeStatusDevice("test-driver", "node-1", "net1-macvlan-eth0", nil, "net1", hostDev, &deviceNetwork.Spec.DeviceConfigurations[0])},
 			},
 			verify: func(t *testing.T, d *Driver) {
-				conf := d.deviceConfigurators[v1alpha1.DeviceTypeHostDevice].(*fakeConfigurator)
+				conf := hostDeviceConfigurator(t, d)
 				if len(conf.allocateCalls) != 1 {
 					t.Fatalf("expected 1 Allocate call on configurator, got %d", len(conf.allocateCalls))
 				}
@@ -346,7 +349,7 @@ func TestDriver_PrepareResourceClaims(t *testing.T) {
 				}()},
 			},
 			verify: func(t *testing.T, d *Driver) {
-				conf := d.deviceConfigurators[v1alpha1.DeviceTypeHostDevice].(*fakeConfigurator)
+				conf := hostDeviceConfigurator(t, d)
 				if len(conf.allocateCalls) != 1 {
 					t.Fatalf("expected 1 Allocate call on configurator, got %d", len(conf.allocateCalls))
 				}
@@ -393,7 +396,7 @@ func TestDriver_PrepareResourceClaims(t *testing.T) {
 			driver: func() *Driver {
 				claim := makeClaim("c1", 1, []resourcev1.DeviceRequestAllocationResult{result0})
 				client := fake.NewClientset(claim)
-				client.PrependReactor("patch", "resourceclaims", func(action k8stesting.Action) (handled bool, ret runtime.Object, err error) {
+				client.PrependReactor("patch", "resourceclaims", func(_ k8stesting.Action) (handled bool, ret runtime.Object, err error) {
 					return true, nil, fmt.Errorf("api apply status failure")
 				})
 				return newTestDriver(t, client, &fakeDeviceResolver{devices: []*resolver.Device{resolvedDevice()}}, nil)
@@ -754,7 +757,7 @@ func TestDriver_PrepareResourceClaims(t *testing.T) {
 						t.Errorf("expected per-claim error for UID %s, got nil", claim.UID)
 					}
 					for _, res := range claim.Status.ReservedFor {
-						if stored := tt.driver.podResourceStore.(*store.Memory).Get(res.UID); len(stored) > 0 {
+						if stored := memoryStore(t, tt.driver).Get(res.UID); len(stored) > 0 {
 							t.Errorf("expected no claims stored for pod %s on error, got %d", res.UID, len(stored))
 						}
 					}
@@ -780,7 +783,7 @@ func TestDriver_PrepareResourceClaims(t *testing.T) {
 
 				// 2. Verify the claim stored in podResourceStore matches the expected status
 				for _, res := range claim.Status.ReservedFor {
-					stored := tt.driver.podResourceStore.(*store.Memory).Get(res.UID)
+					stored := memoryStore(t, tt.driver).Get(res.UID)
 					if len(stored) == 0 {
 						t.Errorf("expected claim to be stored in podResourceStore for pod %s, but found none", res.UID)
 					} else {
@@ -796,4 +799,29 @@ func TestDriver_PrepareResourceClaims(t *testing.T) {
 			}
 		})
 	}
+}
+
+// hostDeviceConfigurator returns the fake configurator of the HostDevice
+// device type of the driver.
+func hostDeviceConfigurator(t *testing.T, d *Driver) *fakeConfigurator {
+	t.Helper()
+
+	conf, ok := d.deviceConfigurators[v1alpha1.DeviceTypeHostDevice].(*fakeConfigurator)
+	if !ok {
+		t.Fatalf("the HostDevice configurator is not a fakeConfigurator")
+	}
+
+	return conf
+}
+
+// memoryStore returns the in-memory pod resource store of the driver.
+func memoryStore(t *testing.T, d *Driver) *store.Memory {
+	t.Helper()
+
+	memory, ok := d.podResourceStore.(*store.Memory)
+	if !ok {
+		t.Fatalf("the pod resource store is not a store.Memory")
+	}
+
+	return memory
 }

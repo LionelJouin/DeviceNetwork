@@ -56,7 +56,7 @@ type HostDevice struct {
 //   - ParentIndex != 0 (macvlan, vlan, ipvlan, macsec, …): destroyed on netns deletion
 //   - MasterIndex != 0: enslaved to a bridge or bond; must be freed before moving
 func (hd *HostDevice) IsSupported(
-	ctx context.Context,
+	_ context.Context,
 	hostDevice *host.Device,
 	deviceConfiguration *v1alpha1.DeviceConfiguration,
 ) (bool, error) {
@@ -107,11 +107,11 @@ func (hd *HostDevice) IsSupported(
 
 // ExposedDevice configures the device which will be exposed in ResourceSlice.
 func (hd *HostDevice) ExposedDevice(
-	ctx context.Context,
+	_ context.Context,
 	hostDevice *host.Device,
 	device *resourcev1.Device,
 ) (*resourcev1.Device, error) {
-	deviceRes := &resourcev1.Device{}
+	var deviceRes *resourcev1.Device
 	if device != nil {
 		deviceRes = device.DeepCopy()
 		if deviceRes.Attributes == nil {
@@ -135,14 +135,14 @@ func (hd *HostDevice) ExposedDevice(
 		return nil, fmt.Errorf("hostDevice is nil")
 	}
 
-	max := resource.MustParse("65536")
+	maxCounter := resource.MustParse("65536")
 
 	deviceRes.AllowMultipleAllocations = ptr.To(false)
 
 	deviceRes.ConsumesCounters = append(deviceRes.ConsumesCounters, resourcev1.DeviceCounterConsumption{
 		CounterSet: hostDevice.Name,
 		Counters: map[string]resourcev1.Counter{
-			"mutual-exclusion": {Value: max},
+			"mutual-exclusion": {Value: maxCounter},
 		},
 	})
 
@@ -157,7 +157,7 @@ func (hd *HostDevice) ExposedDevice(
 func (hd *HostDevice) Allocate(
 	ctx context.Context,
 	hostDevice *host.Device,
-	deviceConfiguration *v1alpha1.DeviceConfiguration,
+	_ *v1alpha1.DeviceConfiguration,
 	networkInterfaceConfiguration *v1alpha1.NetworkInterfaceConfiguration,
 	allocatedDeviceStatus *resourcev1.AllocatedDeviceStatus,
 ) (*resourcev1.AllocatedDeviceStatus, error) {
@@ -174,7 +174,7 @@ func (hd *HostDevice) Allocate(
 		var err error
 		allocatedDeviceStatusRes, err = hd.CommonConfigurator.Allocate(ctx, hostDevice, networkInterfaceConfiguration, allocatedDeviceStatusRes)
 		if err != nil {
-			return nil, fmt.Errorf("failed to allocate common network data: %v", err)
+			return nil, fmt.Errorf("failed to allocate common network data: %w", err)
 		}
 	}
 
@@ -201,7 +201,7 @@ func (hd *HostDevice) Configure(
 	resourceClaimDeviceStatusData := &status.ResourceClaimDeviceStatusData{}
 	err := json.Unmarshal(allocatedDeviceStatus.Data.Raw, resourceClaimDeviceStatusData)
 	if err != nil {
-		return nil, fmt.Errorf("failed to unmarshal allocated device status data: %v", err)
+		return nil, fmt.Errorf("failed to unmarshal allocated device status data: %w", err)
 	}
 
 	if resourceClaimDeviceStatusData.Device == nil {
@@ -218,7 +218,7 @@ func (hd *HostDevice) Configure(
 
 	nsHandle, err := netns.GetFromPath(podNetworkNamespace)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get network namespace from path %q: %v", podNetworkNamespace, err)
+		return nil, fmt.Errorf("failed to get network namespace from path %q: %w", podNetworkNamespace, err)
 	}
 	defer func() {
 		if err := nsHandle.Close(); err != nil {
@@ -238,27 +238,27 @@ func (hd *HostDevice) Configure(
 
 	rdmaDevices, err := host.RDMADevicesForNetdev(sysfsNetRoot, ifName)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to get the RDMA devices of %q: %w", ifName, err)
 	}
 
 	// Move the RDMA device(s) into the pod network namespace.
 	for _, rdmaDevName := range rdmaDevices {
 		rdmaLink, err := netlink.RdmaLinkByName(rdmaDevName)
 		if err != nil {
-			return nil, fmt.Errorf("failed to get RDMA link %q: %v", rdmaDevName, err)
+			return nil, fmt.Errorf("failed to get RDMA link %q: %w", rdmaDevName, err)
 		}
-		if err := netlink.RdmaLinkSetNsFd(rdmaLink, uint32(nsHandle)); err != nil {
-			return nil, fmt.Errorf("failed to move RDMA link %q to pod network namespace: %v", rdmaDevName, err)
+		if err := netlink.RdmaLinkSetNsFd(rdmaLink, uint32(nsHandle)); err != nil { //nolint:gosec // a file descriptor is not negative
+			return nil, fmt.Errorf("failed to move RDMA link %q to pod network namespace: %w", rdmaDevName, err)
 		}
 	}
 
 	link, err := netlink.LinkByName(ifName)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get link %q: %v", ifName, err)
+		return nil, fmt.Errorf("failed to get link %q: %w", ifName, err)
 	}
 
 	if err := netlink.LinkSetNsFd(link, int(nsHandle)); err != nil {
-		return nil, fmt.Errorf("failed to move link %q to pod network namespace: %v", ifName, err)
+		return nil, fmt.Errorf("failed to move link %q to pod network namespace: %w", ifName, err)
 	}
 
 	return allocatedDeviceStatusRes, nil
@@ -274,9 +274,9 @@ func (hd *HostDevice) Configure(
 // devices with a parent in another namespace are excluded from HostDevice by
 // IsSupported, so they are never moved here.
 func (hd *HostDevice) Release(
-	ctx context.Context,
-	podNetworkNamespace string,
-	allocatedDeviceStatus *resourcev1.AllocatedDeviceStatus,
+	_ context.Context,
+	_ string,
+	_ *resourcev1.AllocatedDeviceStatus,
 ) (*resourcev1.AllocatedDeviceStatus, error) {
 	return nil, nil
 }

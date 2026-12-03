@@ -83,7 +83,7 @@ spec:
         image: localhost:5000/devicenetwork/devicenetwork:latest
         imagePullPolicy: Always
         command:
-        - ./devicenetwork
+        - /devicenetwork
         args:
         - "run"
         - "--plugin-index=53"
@@ -96,14 +96,14 @@ spec:
               fieldPath: spec.nodeName
         securityContext:
           privileged: true
+          readOnlyRootFilesystem: true
         volumeMounts:
         - name: cri-socket
           mountPath: /var/run/nri/nri.sock
-        - name: hostroot
-          mountPath: /hostroot
-          mountPropagation: HostToContainer
+        # The path at which the container runtime reports the network
+        # namespace of a pod.
         - name: host-run-netns
-          mountPath: /run/netns
+          mountPath: /var/run/netns
           mountPropagation: HostToContainer
         - name: plugins-registry
           mountPath: /var/lib/kubelet/plugins_registry
@@ -114,9 +114,6 @@ spec:
         hostPath:
           path: /var/run/nri/nri.sock
           type: Socket
-      - name: hostroot
-        hostPath:
-          path: /
       - name: host-run-netns
         hostPath:
           path: /run/netns/

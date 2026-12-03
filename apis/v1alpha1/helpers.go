@@ -20,6 +20,8 @@ import (
 	"k8s.io/utils/ptr"
 )
 
+// GetDeviceType returns the device type of the device configuration,
+// HostDevice when none is set.
 func GetDeviceType(deviceConfiguration DeviceConfiguration) DeviceType {
 	if deviceConfiguration.DeviceType == nil {
 		return DeviceTypeHostDevice
@@ -28,6 +30,8 @@ func GetDeviceType(deviceConfiguration DeviceConfiguration) DeviceType {
 	return *deviceConfiguration.DeviceType
 }
 
+// GetMacvlan returns the macvlan configuration of the device configuration,
+// with the default values set for the fields that are not set.
 func GetMacvlan(deviceConfiguration DeviceConfiguration) *Macvlan {
 	// default values for macvlan configuration
 	macvlan := &Macvlan{
