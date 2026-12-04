@@ -31,8 +31,8 @@ var _ = Describe("Macvlan", Label("macvlan"), func() {
 	f := framework.New("macvlan")
 
 	It("configures a macvlan interface inside a Pod that claims the device", Label("macvlan-attach"), func(ctx context.Context) {
-		network := f.CreateDeviceNetwork(ctx, framework.MacvlanNetwork(
-			macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName), cidr))
+		network := f.CreateDeviceNetwork(ctx, framework.WithAddresses(
+			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), cidr))
 
 		By("checking the parent interface is published")
 		Eventually(f.PublishedDevices).WithContext(ctx).WithArguments(network).Should(HaveLen(1))
@@ -50,8 +50,8 @@ var _ = Describe("Macvlan", Label("macvlan"), func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(subnet.Contains(ip)).To(BeTrue(), "allocated IP %s is not in %s", ip, cidr)
 
-		By("checking the macvlan interface is inside the Pod")
-		Eventually(f.Interfaces).WithContext(ctx).WithArguments(pod).Should(HaveKey(status.InterfaceName))
+		By("checking the macvlan interface is inside the Pod, up, with the addresses the claim reports")
+		Eventually(f.Interfaces).WithContext(ctx).WithArguments(pod).Should(framework.HaveInterface(status))
 
 		f.DeletePod(ctx, pod)
 
@@ -64,8 +64,8 @@ var _ = Describe("Macvlan", Label("macvlan"), func() {
 	})
 
 	It("leaves no interface on the node, and the parent for another Pod", Label("macvlan-release"), func(ctx context.Context) {
-		network := f.CreateDeviceNetwork(ctx, framework.MacvlanNetwork(
-			macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName), cidr))
+		network := f.CreateDeviceNetwork(ctx, framework.WithAddresses(
+			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), cidr))
 		claim := framework.ClaimTemplate(network)
 
 		before, err := f.HostInterfaces(ctx, macvlanNodeName)
@@ -84,5 +84,23 @@ var _ = Describe("Macvlan", Label("macvlan"), func() {
 
 		By("checking the macvlan interface is inside the second Pod")
 		Eventually(f.Interfaces).WithContext(ctx).WithArguments(second).Should(HaveKey(f.ClaimStatus(ctx, second).InterfaceName))
+	})
+
+	It("connects two Pods with a macvlan on the same interface", Label("macvlan-connectivity"), func(ctx context.Context) {
+		// The addresses are random: the range is large for the two Pods not
+		// to get the same one.
+		network := f.CreateDeviceNetwork(ctx, framework.WithAddresses(
+			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), "10.110.0.0/16"))
+		claim := framework.ClaimTemplate(network)
+
+		first := f.RunPod(ctx, framework.Pod(macvlanNodeName), claim)
+
+		second := framework.Pod(macvlanNodeName)
+		second.Name = "second"
+		second = f.RunPod(ctx, second, claim)
+
+		By("checking each Pod reaches the other")
+		Eventually(f.Ping).WithContext(ctx).WithArguments(first, f.ClaimStatus(ctx, second).IPs[0]).Should(Succeed())
+		Eventually(f.Ping).WithContext(ctx).WithArguments(second, f.ClaimStatus(ctx, first).IPs[0]).Should(Succeed())
 	})
 })

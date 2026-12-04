@@ -29,19 +29,22 @@ var _ = Describe("HostDevice", Label("hostdevice"), func() {
 	f := framework.New("hostdevice")
 
 	It("moves a host interface into a Pod that claims the device", Label("hostdevice-attach"), func(ctx context.Context) {
-		network := f.CreateDeviceNetwork(ctx, framework.HostDeviceNetwork(
-			hostDeviceNodeName, framework.InterfaceNamed(hostDeviceInterfaceName)))
+		network := f.CreateDeviceNetwork(ctx, framework.WithAddresses(
+			framework.HostDeviceNetwork(hostDeviceNodeName, framework.InterfaceNamed(hostDeviceInterfaceName)), "10.120.0.0/24"))
 
 		By("checking the interface is published")
 		Eventually(f.PublishedDevices).WithContext(ctx).WithArguments(network).Should(HaveLen(1))
 
 		pod := f.RunPod(ctx, framework.Pod(hostDeviceNodeName), framework.ClaimTemplate(network))
 
-		By("checking the claim reports the interface under its host name")
-		Expect(f.ClaimStatus(ctx, pod).InterfaceName).To(Equal(hostDeviceInterfaceName))
+		By("checking the claim reports the interface under its host name, with an address and its hardware address")
+		status := f.ClaimStatus(ctx, pod)
+		Expect(status.InterfaceName).To(Equal(hostDeviceInterfaceName))
+		Expect(status.IPs).To(HaveLen(1))
+		Expect(status.HardwareAddress).NotTo(BeEmpty())
 
-		By("checking the interface is inside the Pod")
-		Eventually(f.Interfaces).WithContext(ctx).WithArguments(pod).Should(HaveKey(hostDeviceInterfaceName))
+		By("checking the interface is inside the Pod, up, with the addresses the claim reports")
+		Eventually(f.Interfaces).WithContext(ctx).WithArguments(pod).Should(framework.HaveInterface(status))
 
 		f.DeletePod(ctx, pod)
 

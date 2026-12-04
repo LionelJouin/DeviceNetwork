@@ -38,9 +38,13 @@ var _ = Describe("HostDevice RDMA", Label("hostdevice", "rdma"), func() {
 		pod := framework.Pod(hostDeviceNodeName)
 		pod = f.RunPod(ctx, pod, framework.ClaimTemplate(network))
 
-		By("checking the interface is inside the Pod")
-		interfaceName := f.ClaimStatus(ctx, pod).InterfaceName
-		Eventually(f.Interfaces).WithContext(ctx).WithArguments(pod).Should(HaveKey(interfaceName))
+		// The link state is not checked: the emulated NIC of the test cluster
+		// has no interrupt to give its queues and cannot be set up.
+		By("checking the interface is inside the Pod with what the claim reports")
+		status := f.ClaimStatus(ctx, pod)
+		interfaceName := status.InterfaceName
+		Eventually(f.Interfaces).WithContext(ctx).WithArguments(pod).Should(
+			HaveKeyWithValue(interfaceName, framework.HaveAddresses(status)))
 
 		By("checking an RDMA device is bound to the interface inside the Pod")
 		// An RDMA device is bound to the interface when one of its port GID

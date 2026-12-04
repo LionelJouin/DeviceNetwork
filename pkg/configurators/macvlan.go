@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 
 	"github.com/lioneljouin/devicenetwork/apis/v1alpha1"
 	"github.com/lioneljouin/devicenetwork/pkg/host"
@@ -155,7 +156,8 @@ func (mcvln *Macvlan) Allocate(
 	}
 	allocatedDeviceStatusRes := allocatedDeviceStatus.DeepCopy()
 	allocatedDeviceStatusRes.NetworkData = &resourcev1.NetworkDeviceData{
-		InterfaceName: randomName(),
+		InterfaceName:   randomName(),
+		HardwareAddress: randomHardwareAddress().String(),
 	}
 
 	if mcvln.CommonConfigurator != nil {
@@ -210,10 +212,14 @@ func (mcvln *Macvlan) Configure(
 		}
 	}()
 
-	// hwAddr, err := net.ParseMAC(allocatedDeviceStatus.NetworkData.HardwareAddress)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to parse hardware address %q: %v", allocatedDeviceStatus.NetworkData.HardwareAddress, err)
-	// }
+	if allocatedDeviceStatus.NetworkData == nil {
+		return nil, fmt.Errorf("allocated device status does not contain network data")
+	}
+
+	hardwareAddress, err := net.ParseMAC(allocatedDeviceStatus.NetworkData.HardwareAddress)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse hardware address %q: %w", allocatedDeviceStatus.NetworkData.HardwareAddress, err)
+	}
 
 	deviceConfiguration := resourceClaimDeviceStatusData.DeviceConfiguration
 	macvlanConfig := v1alpha1.GetMacvlan(*deviceConfiguration)
@@ -225,7 +231,7 @@ func (mcvln *Macvlan) Configure(
 
 	linkAttrs := netlink.NewLinkAttrs()
 	linkAttrs.Name = allocatedDeviceStatus.NetworkData.InterfaceName
-	// linkAttrs.HardwareAddr = hwAddr
+	linkAttrs.HardwareAddr = hardwareAddress
 	linkAttrs.ParentIndex = resourceClaimDeviceStatusData.Device.Spec.InterfaceIndex
 	linkAttrs.Namespace = netlink.NsFd(nsHandle)
 	macvlan := netlink.Macvlan{
@@ -233,9 +239,25 @@ func (mcvln *Macvlan) Configure(
 		Mode:      mode,
 	}
 
+	// A macvlan has no carrier while its parent is down.
+	parent, err := netlink.LinkByIndex(linkAttrs.ParentIndex)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get the parent link of the macvlan: %w", err)
+	}
+
+	err = netlink.LinkSetUp(parent)
+	if err != nil {
+		return nil, fmt.Errorf("failed to set the parent link %q up: %w", parent.Attrs().Name, err)
+	}
+
 	err = netlink.LinkAdd(&macvlan)
 	if err != nil {
 		return nil, fmt.Errorf("failed to add macvlan link: %w", err)
+	}
+
+	err = configureInterface(nsHandle, allocatedDeviceStatus.NetworkData)
+	if err != nil {
+		return nil, fmt.Errorf("failed to configure macvlan link: %w", err)
 	}
 
 	return allocatedDeviceStatusRes, nil

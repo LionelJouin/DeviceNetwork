@@ -43,6 +43,9 @@ func init() {
 func TestE2E(t *testing.T) {
 	RegisterFailHandler(Fail)
 
+	// Without this, an Eventually given a context waits until the context is
+	// done, and the context of a spec is never done.
+	EnforceDefaultTimeoutsWhenUsingContexts()
 	SetDefaultEventuallyTimeout(time.Minute)
 	SetDefaultEventuallyPollingInterval(time.Second)
 	SetDefaultConsistentlyDuration(15 * time.Second)

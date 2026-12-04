@@ -506,7 +506,7 @@ func TestHostDevice_Configure(t *testing.T) {
 	hostDeviceStatusData := func(ifName string) *resourcev1.AllocatedDeviceStatus {
 		return &resourcev1.AllocatedDeviceStatus{
 			Driver: "devicenetwork.io", Pool: "pool0", Device: "device0", ShareID: ptr.To("sharedID0"),
-			NetworkData: &resourcev1.NetworkDeviceData{InterfaceName: ifName},
+			NetworkData: &resourcev1.NetworkDeviceData{InterfaceName: ifName, IPs: []string{"192.168.2.10/24", "fd00:db8:2::10/64"}},
 			Conditions:  []metav1.Condition{},
 			Data: getRawExtension(&status.ResourceClaimDeviceStatusData{
 				DeviceConfiguration: &v1alpha1.DeviceConfiguration{DeviceType: ptr.To(v1alpha1.DeviceTypeHostDevice)},
@@ -692,6 +692,8 @@ func TestHostDevice_Configure(t *testing.T) {
 			if _, err := nlHandle.LinkByName(ifName); err != nil {
 				t.Errorf("interface %q not found in pod netns after Configure: %v", ifName, err)
 			}
+
+			expectConfigured(t, nlHandle, tt.allocatedDeviceStatus.NetworkData)
 
 			// For RDMA-enabled cases, verify the RDMA device also moved by
 			// confirming it is no longer visible from the host namespace.

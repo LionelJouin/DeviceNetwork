@@ -387,7 +387,10 @@ launch_qemu() {
         local pci_bus=$(( nic_idx > first_half ? 1 : 0 ))
         qemu_args+=(
             -device "pcie-root-port,id=rp${nic_idx},bus=pci_numa${pci_bus},chassis=${nic_idx}"
-            -device "virtio-net-pci,bus=rp${nic_idx},id=virtio${i}"
+            # The virtio NICs are on one Ethernet segment, for Pods attached
+            # to two of them to reach each other.
+            -netdev "hubport,id=segment${i},hubid=1"
+            -device "virtio-net-pci,bus=rp${nic_idx},id=virtio${i},netdev=segment${i}"
         )
     done
 

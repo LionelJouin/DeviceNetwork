@@ -63,18 +63,19 @@ func HostDeviceNetwork(node, selector string) *v1alpha1.DeviceNetwork {
 }
 
 // MacvlanNetwork returns a DeviceNetwork that offers macvlans on the interfaces
-// of the node matched by the selector expression, with addresses from cidr. A
-// spec changes the returned object to build its own case.
-func MacvlanNetwork(node, selector, cidr string) *v1alpha1.DeviceNetwork {
-	network := deviceNetwork(node, selector, MacvlanConfiguration, v1alpha1.DeviceTypeMacvlan)
-	network.Spec.NetworkInterfaceConfiguration = v1alpha1.NetworkInterfaceConfiguration{
-		IPAM: []*v1alpha1.IPAM{
-			{
-				Provider: v1alpha1.IPAMProviderRandom,
-				Random:   &v1alpha1.RandomIPAM{CIDR: cidr},
-			},
-		},
-	}
+// of the node matched by the selector expression. A spec changes the returned
+// object to build its own case.
+func MacvlanNetwork(node, selector string) *v1alpha1.DeviceNetwork {
+	return deviceNetwork(node, selector, MacvlanConfiguration, v1alpha1.DeviceTypeMacvlan)
+}
+
+// WithAddresses gives the interfaces of the DeviceNetwork addresses from cidr
+// and returns the DeviceNetwork.
+func WithAddresses(network *v1alpha1.DeviceNetwork, cidr string) *v1alpha1.DeviceNetwork {
+	network.Spec.NetworkInterfaceConfiguration.IPAM = append(network.Spec.NetworkInterfaceConfiguration.IPAM, &v1alpha1.IPAM{
+		Provider: v1alpha1.IPAMProviderRandom,
+		Random:   &v1alpha1.RandomIPAM{CIDR: cidr},
+	})
 
 	return network
 }

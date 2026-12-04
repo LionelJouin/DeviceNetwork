@@ -179,13 +179,14 @@ func TestEventHandlers(t *testing.T) {
 				},
 				ObjectMeta: metav1.ObjectMeta{Name: nic.Name},
 				Spec: DeviceSpec{
-					InterfaceName:  nic.Name,
-					InterfaceIndex: link.Attrs().Index,
-					RDMACapable:    rdmaCapable && nic.Name == rdmaCapableIf,
-					ParentIndex:    link.Attrs().ParentIndex,
-					MasterIndex:    link.Attrs().MasterIndex,
-					LinkLayerType:  link.Attrs().EncapType,
-					DeviceType:     link.Type(),
+					InterfaceName:   nic.Name,
+					InterfaceIndex:  link.Attrs().Index,
+					HardwareAddress: link.Attrs().HardwareAddr.String(),
+					RDMACapable:     rdmaCapable && nic.Name == rdmaCapableIf,
+					ParentIndex:     link.Attrs().ParentIndex,
+					MasterIndex:     link.Attrs().MasterIndex,
+					LinkLayerType:   link.Attrs().EncapType,
+					DeviceType:      link.Type(),
 				},
 			})
 		}

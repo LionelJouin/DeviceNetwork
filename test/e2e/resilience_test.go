@@ -36,7 +36,8 @@ var _ = Describe("Driver restart", Label("resilience"), Serial, func() {
 		return framework.HostDeviceNetwork(hostDeviceNodeName, framework.InterfaceNamed(hostDeviceInterfaceName))
 	}
 	macvlanNetwork := func() *v1alpha1.DeviceNetwork {
-		return framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName), "10.103.0.0/24")
+		return framework.WithAddresses(
+			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), "10.103.0.0/24")
 	}
 
 	// keepsInterface checks a running Pod keeps its interface over a restart

@@ -167,7 +167,8 @@ func (hd *HostDevice) Allocate(
 	allocatedDeviceStatusRes := allocatedDeviceStatus.DeepCopy()
 
 	allocatedDeviceStatusRes.NetworkData = &resourcev1.NetworkDeviceData{
-		InterfaceName: hostDevice.Spec.InterfaceName,
+		InterfaceName:   hostDevice.Spec.InterfaceName,
+		HardwareAddress: hostDevice.Spec.HardwareAddress,
 	}
 
 	if hd.CommonConfigurator != nil {
@@ -259,6 +260,12 @@ func (hd *HostDevice) Configure(
 
 	if err := netlink.LinkSetNsFd(link, int(nsHandle)); err != nil {
 		return nil, fmt.Errorf("failed to move link %q to pod network namespace: %w", ifName, err)
+	}
+
+	// The interface keeps its name in the pod: it is the one of the network data.
+	err = configureInterface(nsHandle, allocatedDeviceStatus.NetworkData)
+	if err != nil {
+		return nil, fmt.Errorf("failed to configure link %q: %w", ifName, err)
 	}
 
 	return allocatedDeviceStatusRes, nil

@@ -26,6 +26,8 @@ import (
 
 	"github.com/lioneljouin/devicenetwork/apis/v1alpha1"
 	"github.com/lioneljouin/devicenetwork/pkg/host"
+	"github.com/vishvananda/netlink"
+	"github.com/vishvananda/netns"
 	resourcev1 "k8s.io/api/resource/v1"
 )
 
@@ -99,8 +101,8 @@ func (c *CommonConfigurator) Allocate(
 		return nil, fmt.Errorf("networkInterfaceConfiguration is nil")
 	}
 
-	if allocatedDeviceStatus.NetworkData == nil {
-		allocatedDeviceStatus.NetworkData = &resourcev1.NetworkDeviceData{}
+	if allocatedDeviceStatusRes.NetworkData == nil {
+		allocatedDeviceStatusRes.NetworkData = &resourcev1.NetworkDeviceData{}
 	}
 
 	if len(allocatedDeviceStatus.NetworkData.IPs) > 0 {
@@ -135,6 +137,45 @@ func (c *CommonConfigurator) Allocate(
 	}
 
 	return allocatedDeviceStatusRes, nil
+}
+
+// configureInterface gives the interface of a pod network namespace the
+// addresses of its network data and sets it up. It can be called again on an
+// interface that is already configured.
+func configureInterface(podNetworkNamespace netns.NsHandle, networkData *resourcev1.NetworkDeviceData) error {
+	if networkData == nil {
+		return fmt.Errorf("network data is nil")
+	}
+
+	handle, err := netlink.NewHandleAt(podNetworkNamespace)
+	if err != nil {
+		return fmt.Errorf("failed to open the pod network namespace: %w", err)
+	}
+	defer handle.Close()
+
+	link, err := handle.LinkByName(networkData.InterfaceName)
+	if err != nil {
+		return fmt.Errorf("failed to get link %q in the pod network namespace: %w", networkData.InterfaceName, err)
+	}
+
+	for _, ip := range networkData.IPs {
+		address, err := netlink.ParseAddr(ip)
+		if err != nil {
+			return fmt.Errorf("failed to parse address %q: %w", ip, err)
+		}
+
+		err = handle.AddrReplace(link, address)
+		if err != nil {
+			return fmt.Errorf("failed to add address %q to link %q: %w", ip, networkData.InterfaceName, err)
+		}
+	}
+
+	err = handle.LinkSetUp(link)
+	if err != nil {
+		return fmt.Errorf("failed to set link %q up: %w", networkData.InterfaceName, err)
+	}
+
+	return nil
 }
 
 func generateRandomIP(netIP *net.IPNet) (net.IP, error) {

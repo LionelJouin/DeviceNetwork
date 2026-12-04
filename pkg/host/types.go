@@ -63,6 +63,10 @@ type DeviceSpec struct {
 	// e.g. "Ethernet", "InfiniBand", "loopback", etc.
 	LinkLayerType string `json:"linkLayerType"`
 
+	// HardwareAddress is the hardware (MAC) address of the device.
+	// Empty if the device has none.
+	HardwareAddress string `json:"hardwareAddress,omitempty"`
+
 	// DeviceType is the type of the device.
 	// e.g. "bridge", "vlan", "macvlan", etc.
 	DeviceType string `json:"deviceType"`

@@ -19,6 +19,7 @@ package configurators
 import (
 	"encoding/hex"
 	"math/rand/v2"
+	"net"
 )
 
 const (
@@ -32,4 +33,18 @@ func randomName() string {
 	}
 
 	return hex.EncodeToString(b)[:ifNameRandomLen]
+}
+
+// randomHardwareAddress returns a random unicast, locally administered
+// hardware address.
+func randomHardwareAddress() net.HardwareAddr {
+	address := make(net.HardwareAddr, 6)
+	for i := range address {
+		address[i] = byte(rand.IntN(256)) //nolint:gosec // not a secret
+	}
+
+	// Clear the multicast bit and set the locally administered bit.
+	address[0] = address[0]&^0x01 | 0x02
+
+	return address
 }

@@ -25,6 +25,7 @@ import (
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
+	gomegatypes "github.com/onsi/gomega/types"
 	v1 "k8s.io/api/core/v1"
 	resourcev1 "k8s.io/api/resource/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -206,4 +207,36 @@ func parseInterfaces(links, addresses string) map[string]Interface {
 	}
 
 	return interfaces
+}
+
+// HaveInterface matches the interfaces of a pod that have the interface of
+// the network data: up, with its hardware address and its addresses.
+func HaveInterface(networkData *resourcev1.NetworkDeviceData) gomegatypes.GomegaMatcher {
+	return gomega.HaveKeyWithValue(networkData.InterfaceName, gomega.SatisfyAll(
+		gomega.HaveField("Up", gomega.BeTrue()),
+		HaveAddresses(networkData),
+	))
+}
+
+// HaveAddresses matches an interface that has the hardware address and the
+// addresses of the network data.
+func HaveAddresses(networkData *resourcev1.NetworkDeviceData) gomegatypes.GomegaMatcher {
+	matchers := make([]gomegatypes.GomegaMatcher, 0, 1+len(networkData.IPs))
+	matchers = append(matchers, gomega.HaveField("MAC", gomega.Equal(networkData.HardwareAddress)))
+
+	for _, ip := range networkData.IPs {
+		matchers = append(matchers, gomega.HaveField("Addresses", gomega.ContainElement(ip)))
+	}
+
+	return gomega.SatisfyAll(matchers...)
+}
+
+// Ping sends one echo request from the pod to the address, which can be in
+// CIDR notation, and returns an error if no reply comes back.
+func (f *Framework) Ping(ctx context.Context, pod *v1.Pod, address string) error {
+	ip, _, _ := strings.Cut(address, "/")
+
+	_, err := f.Exec(ctx, pod, "ping", "-c", "1", "-W", "1", ip)
+
+	return err
 }

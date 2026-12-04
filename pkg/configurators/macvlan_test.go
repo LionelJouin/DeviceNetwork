@@ -502,6 +502,16 @@ func TestMacvlan_Configure(t *testing.T) {
 			if _, ok := link.(*netlink.Macvlan); !ok {
 				t.Fatalf("link %q is %T, want *netlink.Macvlan", tt.allocatedDeviceStatus.NetworkData.InterfaceName, link)
 			}
+
+			expectConfigured(t, nlHandle, tt.allocatedDeviceStatus.NetworkData)
+
+			parent, err := netlink.LinkByName("dummy0")
+			if err != nil {
+				t.Fatalf("failed to get the parent link: %v", err)
+			}
+			if parent.Attrs().Flags&net.FlagUp == 0 {
+				t.Error("the parent link is not up")
+			}
 		})
 	}
 }

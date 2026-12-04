@@ -321,13 +321,14 @@ func (dc *DeviceCache) buildDevice(link netlink.Link) *Device {
 			Name: link.Attrs().Name,
 		},
 		Spec: DeviceSpec{
-			InterfaceName:  link.Attrs().Name,
-			InterfaceIndex: link.Attrs().Index,
-			RDMACapable:    isRDMACapable(dc.sysfsNetRoot, link.Attrs().Name),
-			ParentIndex:    link.Attrs().ParentIndex,
-			MasterIndex:    link.Attrs().MasterIndex,
-			LinkLayerType:  link.Attrs().EncapType,
-			DeviceType:     link.Type(),
+			InterfaceName:   link.Attrs().Name,
+			InterfaceIndex:  link.Attrs().Index,
+			HardwareAddress: link.Attrs().HardwareAddr.String(),
+			RDMACapable:     isRDMACapable(dc.sysfsNetRoot, link.Attrs().Name),
+			ParentIndex:     link.Attrs().ParentIndex,
+			MasterIndex:     link.Attrs().MasterIndex,
+			LinkLayerType:   link.Attrs().EncapType,
+			DeviceType:      link.Type(),
 		},
 	}
 

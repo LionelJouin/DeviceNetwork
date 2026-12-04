@@ -32,8 +32,8 @@ var _ = Describe("Shared parent", Label("capacity"), func() {
 	f := framework.New("capacity")
 
 	It("keeps a host device claim pending while the interface carries a macvlan", Label("capacity-macvlan-first"), func(ctx context.Context) {
-		macvlan := f.CreateDeviceNetwork(ctx, framework.MacvlanNetwork(
-			macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName), cidr))
+		macvlan := f.CreateDeviceNetwork(ctx, framework.WithAddresses(
+			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), cidr))
 
 		hostDevice := framework.HostDeviceNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName))
 		hostDevice.Name = f.Namespace + "-host-device"
@@ -53,7 +53,8 @@ var _ = Describe("Shared parent", Label("capacity"), func() {
 		hostDevice := f.CreateDeviceNetwork(ctx, framework.HostDeviceNetwork(
 			macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)))
 
-		macvlan := framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName), cidr)
+		macvlan := framework.WithAddresses(
+			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), cidr)
 		macvlan.Name = f.Namespace + "-macvlan"
 		macvlan = f.CreateDeviceNetwork(ctx, macvlan)
 
