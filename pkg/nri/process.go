@@ -39,16 +39,18 @@ type configurationProcess struct {
 	driverName          string
 	deviceConfigurators map[v1alpha1.DeviceType]configurators.Configurator
 
-	// mu guards done and cancel, which are written by run() and read by
-	// isDone() and terminate(). run() executes in its own goroutine (started
-	// from RunPodSandbox), while isDone() and terminate() are called from the
-	// NRI stub's dispatch goroutine (StartContainer, RemovePodSandbox), so
-	// these fields are accessed concurrently.
+	// mu guards done, cancel and err, which are written by run() and read by
+	// isDone(), failure() and terminate(). run() executes in its own goroutine
+	// (started from RunPodSandbox), while the others are called from the NRI
+	// stub's dispatch goroutine (StartContainer, RemovePodSandbox), so these
+	// fields are accessed concurrently.
 	mu sync.Mutex
 	// done is closed once the background goroutine started in RunPodSandbox
 	// has finished configuring all claims.
 	done   chan struct{}
 	cancel context.CancelFunc
+	// err is the reason the configuration failed, nil if it did not.
+	err error
 }
 
 func newConfigurationProcess(
@@ -85,6 +87,15 @@ func (cp *configurationProcess) isDone() bool {
 	}
 }
 
+// failure returns the reason the configuration failed, nil if it did not or
+// is not done.
+func (cp *configurationProcess) failure() error {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+
+	return cp.err
+}
+
 // terminate stops the configuration process if it is running and waits for it to finish.
 func (cp *configurationProcess) terminate() {
 	cp.mu.Lock()
@@ -101,7 +112,9 @@ func (cp *configurationProcess) terminate() {
 	}
 }
 
-// run starts the configuration process. It configures each resource claim associated with the pod.
+// run starts the configuration process. It configures each resource claim
+// associated with the pod, and stops at the first one that fails: the pod is
+// not started with a part of its devices.
 // It should be called in a separate goroutine.
 func (cp *configurationProcess) run(ctx context.Context) {
 	// Stop and wait for any previous run before starting a new one.
@@ -113,18 +126,27 @@ func (cp *configurationProcess) run(ctx context.Context) {
 	cp.mu.Lock()
 	cp.cancel = cancel
 	cp.done = done
+	cp.err = nil
 	cp.mu.Unlock()
 
+	var err error
+
 	defer func() {
+		cp.mu.Lock()
+		cp.err = err
+		cp.mu.Unlock()
+
 		close(done)
 		cp.terminate()
 	}()
 
 	for _, claim := range cp.claims {
-		err := cp.configureResourceClaim(configCtx, claim)
+		err = cp.configureResourceClaim(configCtx, claim)
 		if err != nil {
-			klog.FromContext(ctx).Error(err, "failed to configure resource claim", "claim", claim.Name)
-			// Handle the error appropriately, e.g., log it or return it.
+			err = fmt.Errorf("failed to configure resource claim %s: %w", claim.Name, err)
+			klog.FromContext(ctx).Error(err, "failed to configure the devices of the pod")
+
+			return
 		}
 	}
 }

@@ -23,12 +23,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/containerd/nri/pkg/api"
 	"github.com/lioneljouin/devicenetwork/apis/v1alpha1"
 	"github.com/lioneljouin/devicenetwork/pkg/configurators"
 	"github.com/lioneljouin/devicenetwork/pkg/host"
 	"github.com/lioneljouin/devicenetwork/pkg/status"
 	resourcev1 "k8s.io/api/resource/v1"
 	kruntime "k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // fakeConfigurator is a test double for configurators.Configurator that records
@@ -141,6 +143,7 @@ func Test_configurationProcess(t *testing.T) {
 		claims             []*resourcev1.ResourceClaim
 		configureErr       error
 		wantConfigureCalls int
+		wantErr            bool
 	}{
 		{
 			name:               "configures a device matching the driver",
@@ -153,33 +156,52 @@ func Test_configurationProcess(t *testing.T) {
 			wantConfigureCalls: 0,
 		},
 		{
-			name:               "skips a device type with no registered configurator",
-			claims:             []*resourcev1.ResourceClaim{claimWithDeviceType(driverName, &hostDeviceType)},
-			wantConfigureCalls: 0,
-		},
-		{
-			name:               "skips a device status with no device type set",
-			claims:             []*resourcev1.ResourceClaim{claimWithDeviceType(driverName, nil)},
-			wantConfigureCalls: 0,
-		},
-		{
-			name:               "skips a device status with malformed data",
-			claims:             []*resourcev1.ResourceClaim{deviceStatusClaim(driverName, []byte("not json"))},
-			wantConfigureCalls: 0,
-		},
-		{
-			name:               "still completes when Configure fails",
-			claims:             []*resourcev1.ResourceClaim{macvlanClaim(driverName)},
-			configureErr:       errors.New("boom"),
-			wantConfigureCalls: 1,
-		},
-		{
 			name: "configures every matching device across multiple claims",
 			claims: []*resourcev1.ResourceClaim{
 				macvlanClaim(driverName),
 				macvlanClaim(driverName),
 			},
 			wantConfigureCalls: 2,
+		},
+		{
+			name:               "fails on a device type with no registered configurator",
+			claims:             []*resourcev1.ResourceClaim{claimWithDeviceType(driverName, &hostDeviceType)},
+			wantConfigureCalls: 0,
+			wantErr:            true,
+		},
+		{
+			name:               "fails on a device status with no device type set",
+			claims:             []*resourcev1.ResourceClaim{claimWithDeviceType(driverName, nil)},
+			wantConfigureCalls: 0,
+			wantErr:            true,
+		},
+		{
+			name:               "fails on a device status with malformed data",
+			claims:             []*resourcev1.ResourceClaim{deviceStatusClaim(driverName, []byte("not json"))},
+			wantConfigureCalls: 0,
+			wantErr:            true,
+		},
+		{
+			name:               "fails on a device status with no data",
+			claims:             []*resourcev1.ResourceClaim{deviceStatusClaim(driverName, nil)},
+			wantConfigureCalls: 0,
+			wantErr:            true,
+		},
+		{
+			name:               "fails when Configure fails",
+			claims:             []*resourcev1.ResourceClaim{macvlanClaim(driverName)},
+			configureErr:       errors.New("boom"),
+			wantConfigureCalls: 1,
+			wantErr:            true,
+		},
+		{
+			name: "stops at the first claim that fails",
+			claims: []*resourcev1.ResourceClaim{
+				deviceStatusClaim(driverName, []byte("not json")),
+				macvlanClaim(driverName),
+			},
+			wantConfigureCalls: 0,
+			wantErr:            true,
 		},
 	}
 	for _, tt := range tests {
@@ -203,9 +225,18 @@ func Test_configurationProcess(t *testing.T) {
 			cp.run(t.Context())
 
 			// Once run() returns, the process must report done, even if a
-			// device failed to configure or was skipped.
+			// device failed to configure.
 			if !cp.isDone() {
 				t.Error("isDone() = false after run(), want true")
+			}
+
+			err := cp.failure()
+			if (err != nil) != tt.wantErr {
+				t.Errorf("failure() = %v, wantErr %v", err, tt.wantErr)
+			}
+
+			if tt.configureErr != nil && !errors.Is(err, tt.configureErr) {
+				t.Errorf("failure() = %v, want it to wrap %v", err, tt.configureErr)
 			}
 
 			if fake.configureCalls != tt.wantConfigureCalls {
@@ -214,6 +245,64 @@ func Test_configurationProcess(t *testing.T) {
 
 			if tt.wantConfigureCalls > 0 && fake.gotNamespace != podNetworkNamespace {
 				t.Errorf("Configure() called with namespace %q, want %q", fake.gotNamespace, podNetworkNamespace)
+			}
+		})
+	}
+}
+
+// TestPlugin_StartContainer checks a container only starts once the devices
+// of its pod are configured.
+func TestPlugin_StartContainer(t *testing.T) {
+	const driverName = "device.network"
+
+	pod := &api.PodSandbox{Uid: "pod-uid", Name: "pod", Namespace: "default"}
+	container := &api.Container{Name: "container"}
+
+	tests := []struct {
+		name         string
+		claims       []*resourcev1.ResourceClaim
+		configureErr error
+		wantErr      bool
+	}{
+		{
+			name: "starts a container of a pod with no claim",
+		},
+		{
+			name:   "starts a container of a pod with configured devices",
+			claims: []*resourcev1.ResourceClaim{macvlanClaim(driverName)},
+		},
+		{
+			name:         "refuses a container of a pod with a device that failed to configure",
+			claims:       []*resourcev1.ResourceClaim{macvlanClaim(driverName)},
+			configureErr: errors.New("boom"),
+			wantErr:      true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plugin := NewPlugin("plugin", "00", driverName, nil, nil)
+
+			if tt.claims != nil {
+				process := newConfigurationProcess(
+					pod,
+					"/proc/1/ns/net",
+					tt.claims,
+					driverName,
+					map[v1alpha1.DeviceType]configurators.Configurator{
+						v1alpha1.DeviceTypeMacvlan: &fakeConfigurator{configureErr: tt.configureErr},
+					},
+				)
+				plugin.configurationProcesses[types.UID(pod.GetUid())] = process
+
+				process.run(t.Context())
+			}
+
+			// Every container of the pod gets the same answer.
+			for range 2 {
+				err := plugin.StartContainer(t.Context(), pod, container)
+				if (err != nil) != tt.wantErr {
+					t.Errorf("StartContainer() error = %v, wantErr %v", err, tt.wantErr)
+				}
 			}
 		})
 	}

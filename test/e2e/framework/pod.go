@@ -254,23 +254,17 @@ func BeInCIDR(cidr string) gomegatypes.GomegaMatcher {
 // HaveInterface matches the interfaces of a pod that have the interface of
 // the network data: up, with its hardware address and its addresses.
 func HaveInterface(networkData *resourcev1.NetworkDeviceData) gomegatypes.GomegaMatcher {
-	return gomega.HaveKeyWithValue(networkData.InterfaceName, gomega.SatisfyAll(
+	matchers := make([]gomegatypes.GomegaMatcher, 0, 2+len(networkData.IPs))
+	matchers = append(matchers,
 		gomega.HaveField("Up", gomega.BeTrue()),
-		HaveAddresses(networkData),
-	))
-}
-
-// HaveAddresses matches an interface that has the hardware address and the
-// addresses of the network data.
-func HaveAddresses(networkData *resourcev1.NetworkDeviceData) gomegatypes.GomegaMatcher {
-	matchers := make([]gomegatypes.GomegaMatcher, 0, 1+len(networkData.IPs))
-	matchers = append(matchers, gomega.HaveField("MAC", gomega.Equal(networkData.HardwareAddress)))
+		gomega.HaveField("MAC", gomega.Equal(networkData.HardwareAddress)),
+	)
 
 	for _, ip := range networkData.IPs {
 		matchers = append(matchers, gomega.HaveField("Addresses", gomega.ContainElement(ip)))
 	}
 
-	return gomega.SatisfyAll(matchers...)
+	return gomega.HaveKeyWithValue(networkData.InterfaceName, gomega.SatisfyAll(matchers...))
 }
 
 // Ping sends one echo request from the pod to the address, which can be in

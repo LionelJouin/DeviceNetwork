@@ -310,7 +310,10 @@ runcmd:
   # Exclusive RDMA network namespace mode, required to move an RDMA device into
   # a Pod. It can only be chosen before any other network namespace exists.
   - echo 'options ib_core netns_mode=0' > /etc/modprobe.d/ib_core.conf
-  - printf 'ionic\nionic_rdma\n' >> /etc/modules
+  # ionic_rdma is loaded once the cluster is up, see cmd_up: it must not be
+  # loaded when its device appears.
+  - printf 'ionic\n' >> /etc/modules
+  - echo 'blacklist ionic_rdma' > /etc/modprobe.d/ionic_rdma.conf
   - mount --make-rshared /
   - printf '#!/sbin/openrc-run\ncommand="/bin/mount"\ncommand_args="--make-rshared /"\n' > /etc/init.d/shared-mount
   - chmod +x /etc/init.d/shared-mount
@@ -514,6 +517,13 @@ cmd_up() {
     else
         echo "  WARNING: no SR-IOV VF found to bind an RDMA link to, skipping"
     fi
+
+    # ionic_rdma takes every interrupt the netdev does not hold when it is
+    # loaded, and the netdev only holds its own while it is up: loaded on a
+    # netdev that is down, it leaves none and the netdev can never be set up.
+    echo "  Loading ionic_rdma on the ionic netdev set up..."
+    # shellcheck disable=SC2016 # expanded in the VM
+    ssh_cmd 'for netdev in /sys/bus/pci/drivers/ionic/0000:*/net/*; do ip link set "${netdev##*/}" up; done && modprobe ionic_rdma'
 
     echo "  Emulated ionic RDMA NIC (rocm-ernic):"
     local ionic_devs

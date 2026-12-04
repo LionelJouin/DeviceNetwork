@@ -220,11 +220,11 @@ spec:
           - "1"
         value: "65535"
     consumesCounters:
-    - counterSet: dummy0
+    - counterSet: dummy0-41540adb12
       counters:
         mutual-exclusion:
           value: "1"
-    name: my-network-macvlan-dummy0
+    name: my-network-macvlan-dummy0-8a050abd62
   - allowMultipleAllocations: false
     attributes:
       devicenetwork.io/deviceConfiguration:
@@ -238,11 +238,11 @@ spec:
       multinetwork.networking.x-k8s.io/podNetwork:
         string: my-network
     consumesCounters:
-    - counterSet: dummy0
+    - counterSet: dummy0-41540adb12
       counters:
         mutual-exclusion:
           value: "65536"
-    name: my-network-host-device-dummy0
+    name: my-network-host-device-dummy0-d46ab633fb
   driver: devicenetwork.io
   nodeName: kind-worker
   pool:
@@ -279,7 +279,7 @@ spec:
   - counters:
       mutual-exclusion:
         value: "65536"
-    name: dummy0
+    name: dummy0-41540adb12
 ```
 
 ### D - ResourceClaims after attaching both workloads
@@ -332,7 +332,7 @@ status:
       results:
       - consumedCapacity:
           devicenetwork.io/maxVirtualInterfaces: "1"
-        device: my-network-macvlan-dummy0
+        device: my-network-macvlan-dummy0-8a050abd62
         driver: devicenetwork.io
         pool: kind-worker
         request: my-network-macvlan
@@ -360,7 +360,7 @@ status:
         - dummy-interfaces
         deviceType: Macvlan
         name: macvlan
-    device: my-network-macvlan-dummy0
+    device: my-network-macvlan-dummy0-8a050abd62
     driver: devicenetwork.io
     networkData:
       interfaceName: a0778231

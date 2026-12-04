@@ -130,8 +130,8 @@ func (p *Plugin) RunPodSandbox(
 }
 
 // StartContainer is called when a container is started.
-// It checks if the device networks are all configured before allowing the container to start.
-// If the device networks are not configured, it returns an error and the container will not be started.
+// It returns an error, and the container is not started, while the devices
+// claimed by the pod are not configured and when their configuration failed.
 func (p *Plugin) StartContainer(
 	ctx context.Context,
 	pod *api.PodSandbox,
@@ -148,10 +148,15 @@ func (p *Plugin) StartContainer(
 	}
 
 	if !process.isDone() {
-		return fmt.Errorf("device networks are not configured for pod '%s' in namespace '%s'", pod.Name, pod.Namespace)
+		return fmt.Errorf("the devices of pod %s/%s are not configured yet", pod.Namespace, pod.Name)
 	}
 
-	delete(p.configurationProcesses, types.UID(pod.Uid))
+	// The process is kept until the pod sandbox is removed: no container of
+	// the pod starts, whenever it is created.
+	err := process.failure()
+	if err != nil {
+		return fmt.Errorf("failed to configure the devices of pod %s/%s: %w", pod.Namespace, pod.Name, err)
+	}
 
 	return nil
 }
