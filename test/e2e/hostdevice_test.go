@@ -29,8 +29,10 @@ var _ = Describe("HostDevice", Label("hostdevice"), func() {
 	f := framework.New("hostdevice")
 
 	It("moves a host interface into a Pod that claims the device", Label("hostdevice-attach"), func(ctx context.Context) {
+		const cidr = "10.120.0.0/24"
+
 		network := f.CreateDeviceNetwork(ctx, framework.WithAddresses(
-			framework.HostDeviceNetwork(hostDeviceNodeName, framework.InterfaceNamed(hostDeviceInterfaceName)), "10.120.0.0/24"))
+			framework.HostDeviceNetwork(hostDeviceNodeName, framework.InterfaceNamed(hostDeviceInterfaceName)), cidr))
 
 		By("checking the interface is published")
 		Eventually(f.PublishedDevices).WithContext(ctx).WithArguments(network).Should(HaveLen(1))
@@ -40,7 +42,7 @@ var _ = Describe("HostDevice", Label("hostdevice"), func() {
 		By("checking the claim reports the interface under its host name, with an address and its hardware address")
 		status := f.ClaimStatus(ctx, pod)
 		Expect(status.InterfaceName).To(Equal(hostDeviceInterfaceName))
-		Expect(status.IPs).To(HaveLen(1))
+		Expect(status.IPs).To(ConsistOf(framework.BeInCIDR(cidr)))
 		Expect(status.HardwareAddress).NotTo(BeEmpty())
 
 		By("checking the interface is inside the Pod, up, with the addresses the claim reports")
@@ -62,9 +64,7 @@ var _ = Describe("HostDevice", Label("hostdevice"), func() {
 
 		f.RunPod(ctx, framework.Pod(hostDeviceNodeName), claim)
 
-		second := framework.Pod(hostDeviceNodeName)
-		second.Name = "second"
-		second = f.CreatePod(ctx, second, claim)
+		second := f.CreatePod(ctx, framework.Pod(hostDeviceNodeName), claim)
 
 		By("checking the second Pod stays pending")
 		Consistently(f.PodPhase).WithContext(ctx).WithArguments(second).Should(Equal(v1.PodPending))
@@ -88,9 +88,7 @@ var _ = Describe("HostDevice", Label("hostdevice"), func() {
 		By("checking the interface is back on the node under its name")
 		Eventually(f.HostInterfaces).WithContext(ctx).WithArguments(hostDeviceNodeName).Should(HaveKey(hostDeviceInterfaceName))
 
-		second := framework.Pod(hostDeviceNodeName)
-		second.Name = "second"
-		second = f.RunPod(ctx, second, claim)
+		second := f.RunPod(ctx, framework.Pod(hostDeviceNodeName), claim)
 
 		By("checking the interface is inside the second Pod")
 		Eventually(f.Interfaces).WithContext(ctx).WithArguments(second).Should(HaveKey(hostDeviceInterfaceName))

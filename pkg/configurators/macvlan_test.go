@@ -262,7 +262,7 @@ func TestMacvlan_ExposedDevice(t *testing.T) {
 				Attributes:               map[resourcev1.QualifiedName]resourcev1.DeviceAttribute{},
 				AllowMultipleAllocations: ptr.To(true),
 				ConsumesCounters: []resourcev1.DeviceCounterConsumption{
-					{CounterSet: "eth0", Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: one}}},
+					{CounterSet: CounterSetName("eth0"), Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: one}}},
 				},
 			},
 			wantErr: false,
@@ -296,7 +296,7 @@ func TestMacvlan_ExposedDevice(t *testing.T) {
 				Attributes:               map[resourcev1.QualifiedName]resourcev1.DeviceAttribute{},
 				AllowMultipleAllocations: ptr.To(true),
 				ConsumesCounters: []resourcev1.DeviceCounterConsumption{
-					{CounterSet: "eth0", Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: one}}},
+					{CounterSet: CounterSetName("eth0"), Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: one}}},
 				},
 			},
 			wantErr: false,

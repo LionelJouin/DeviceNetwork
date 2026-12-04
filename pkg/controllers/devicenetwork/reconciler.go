@@ -19,11 +19,15 @@ package devicenetwork
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/lioneljouin/devicenetwork/apis/v1alpha1"
 	deviceNetworkListers "github.com/lioneljouin/devicenetwork/pkg/client/listers/apis/v1alpha1"
 	"github.com/lioneljouin/devicenetwork/pkg/configurators"
 	"github.com/lioneljouin/devicenetwork/pkg/host"
+	"github.com/lioneljouin/devicenetwork/pkg/names"
 	corev1 "k8s.io/api/core/v1"
 	resourcev1 "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -113,11 +117,18 @@ func (dnr *Reconciler) getResources(
 	deviceConfigurators map[v1alpha1.DeviceType]configurators.Configurator,
 ) resourceslice.DriverResources {
 	resourceDevices := []resourcev1.Device{}
+	counterSetNames := set.New[string]()
 
-	counterSetDevices := set.New[string]()
+	// The devices are published in the same order every time: the
+	// DeviceNetworks by name, their device configurations in the order of
+	// the spec and the host devices by name.
+	deviceNetworks = slices.SortedFunc(slices.Values(deviceNetworks), func(a, b *v1alpha1.DeviceNetwork) int {
+		return strings.Compare(a.Name, b.Name)
+	})
 
 	for _, deviceNetwork := range deviceNetworks {
 		deviceForSelector := map[string][]*host.Device{}
+
 		for _, deviceSelector := range deviceNetwork.Spec.DeviceSelectors {
 			if deviceSelector.NodeSelector != nil {
 				applyToNode, err := schedulingcorev1.MatchNodeSelectorTerms(currentNode, deviceSelector.NodeSelector)
@@ -127,28 +138,34 @@ func (dnr *Reconciler) getResources(
 			}
 
 			devices := dnr.deviceCache.List(ctx, host.WithSelectors(deviceSelector.Selectors))
+
 			deviceForSelector[deviceSelector.Name] = devices
 		}
 
 		for _, deviceConfiguration := range deviceNetwork.Spec.DeviceConfigurations {
 			deviceType := v1alpha1.GetDeviceType(deviceConfiguration)
+
 			configurator, ok := deviceConfigurators[deviceType]
 			if !ok {
 				continue
 			}
 
 			deviceForDeviceConfiguration := map[string]*host.Device{} // key: device name, value: device
+
 			for _, selector := range deviceConfiguration.DeviceSelectors {
 				devices, ok := deviceForSelector[selector]
 				if !ok {
 					continue
 				}
+
 				for _, dvc := range devices {
 					deviceForDeviceConfiguration[dvc.Name] = dvc
 				}
 			}
 
-			for _, dvc := range deviceForDeviceConfiguration {
+			for _, hostDeviceName := range slices.Sorted(maps.Keys(deviceForDeviceConfiguration)) {
+				dvc := deviceForDeviceConfiguration[hostDeviceName]
+
 				isSupported, err := configurator.IsSupported(ctx, dvc, &deviceConfiguration)
 				if err != nil {
 					continue // todo
@@ -164,6 +181,7 @@ func (dnr *Reconciler) getResources(
 				}
 
 				resourceDevice.Name = DeviceName(deviceNetwork.Name, deviceConfiguration.Name, dvc.Name)
+
 				if resourceDevice.Attributes == nil {
 					resourceDevice.Attributes = map[resourcev1.QualifiedName]resourcev1.DeviceAttribute{}
 				}
@@ -175,37 +193,56 @@ func (dnr *Reconciler) getResources(
 				resourceDevice.Attributes[resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeHostDeviceName)] = resourcev1.DeviceAttribute{StringValue: &dvc.Name}
 
 				resourceDevices = append(resourceDevices, *resourceDevice)
-				counterSetDevices.Insert(dvc.Name)
+
+				counterSetNames.Insert(configurators.CounterSetName(dvc.Name))
 			}
 		}
 	}
 
-	sharedCounters := make([]resourcev1.CounterSet, 0, counterSetDevices.Len())
-	for _, deviceName := range counterSetDevices.UnsortedList() {
+	sharedCounters := make([]resourcev1.CounterSet, 0, counterSetNames.Len())
+	for _, counterSetName := range counterSetNames.SortedList() {
 		sharedCounters = append(sharedCounters, resourcev1.CounterSet{
-			Name: deviceName,
+			Name: counterSetName,
 			Counters: map[string]resourcev1.Counter{
 				"mutual-exclusion": {Value: resource.MustParse("65536")},
 			},
 		})
 	}
 
-	driverResources := resourceslice.DriverResources{
+	return resourceslice.DriverResources{
 		Pools: map[string]resourceslice.Pool{
-			currentNode.Name: {
-				Slices: []resourceslice.Slice{
-					{Devices: resourceDevices},
-					{SharedCounters: sharedCounters},
-				}},
+			currentNode.Name: {Slices: toSlices(resourceDevices, sharedCounters)},
 		},
 	}
+}
 
-	return driverResources
+// toSlices splits the devices and the counter sets into slices that each
+// respect the limits of a ResourceSlice. A ResourceSlice holds either devices
+// or counter sets.
+//
+// There is always a slice of devices, empty when there is none: a pool with
+// no device tells the driver is running, which no pool does not.
+func toSlices(devices []resourcev1.Device, sharedCounters []resourcev1.CounterSet) []resourceslice.Slice {
+	result := []resourceslice.Slice{}
+
+	// The devices consume counters, which lowers the limit of a ResourceSlice.
+	for chunk := range slices.Chunk(devices, resourcev1.ResourceSliceMaxDevicesWithAdvancedFeatures) {
+		result = append(result, resourceslice.Slice{Devices: chunk})
+	}
+
+	if len(result) == 0 {
+		result = append(result, resourceslice.Slice{Devices: []resourcev1.Device{}})
+	}
+
+	for chunk := range slices.Chunk(sharedCounters, resourcev1.ResourceSliceMaxCounterSets) {
+		result = append(result, resourceslice.Slice{SharedCounters: chunk})
+	}
+
+	return result
 }
 
 // DeviceName returns the name of the device exposed for a host device by a
 // device configuration of a DeviceNetwork.
-func DeviceName(deviceNetworkName string, deviceConfigurationName string, deviceName string) string {
-	// todo: DeviceName("a-b", "c", "d")  collides with DeviceName("a", "b-c", "d") and deviceName can contain unallowed characters,
-	return fmt.Sprintf("%s-%s-%s", deviceNetworkName, deviceConfigurationName, deviceName)
+func DeviceName(deviceNetworkName string, deviceConfigurationName string, hostDeviceName string) string {
+	return names.DNSLabel(deviceNetworkName, deviceConfigurationName, hostDeviceName)
 }

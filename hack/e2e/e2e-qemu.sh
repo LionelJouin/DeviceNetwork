@@ -83,6 +83,7 @@ KUBECONFIG=$("$SCRIPT_DIR/e2e-qemu-cluster.sh" kubeconfig) \
 go test "$PROJECT_DIR/test/e2e/..." -v -count=1 -ginkgo.v \
     --e2e.macvlan-node-name=e2e-node \
     --e2e.macvlan-interface-name="${E2E_INTERFACE:-eth1}" \
+    --e2e.unusual-interface-name="${E2E_UNUSUAL_INTERFACE:-E2E_dummy.@}" \
     --e2e.hostdevice-node-name=e2e-node \
     --e2e.hostdevice-interface-name="${E2E_HOSTDEVICE_INTERFACE:-eth2}" \
     "$@"

@@ -50,6 +50,9 @@ E2E_IMAGE="${E2E_IMAGE:-devicenetwork:e2e}"
 IGB_COUNT="${IGB_COUNT:-2}"
 IGB_PLAIN_COUNT="${IGB_PLAIN_COUNT:-2}"
 VIRTIO_NET_COUNT="${VIRTIO_NET_COUNT:-2}"
+# An interface whose name Linux accepts and Kubernetes does not, as the name
+# of a device.
+E2E_UNUSUAL_INTERFACE="${E2E_UNUSUAL_INTERFACE:-E2E_dummy.@}"
 SRIOV_VF_COUNT="${SRIOV_VF_COUNT:-4}"
 # Kernel package to install in the VM, from the Alpine community repository:
 # linux-stable instead of the cloud image's default LTS kernel. A kernel >= 7.1
@@ -493,6 +496,9 @@ cmd_up() {
             rdma_vf_iface=$(ssh_cmd "ls /sys/bus/pci/devices/${addr}/virtfn0/net/ 2>/dev/null | head -1" || true)
         fi
     done
+
+    echo "  Creating the interface ${E2E_UNUSUAL_INTERFACE}..."
+    ssh_cmd "ip link add '${E2E_UNUSUAL_INTERFACE}' type dummy"
 
     # Real RDMA NICs (Mellanox ConnectX, Broadcom bnxt_re) expose a separate
     # RDMA device per VF, not just on the PF. Binding rxe to a VF instead of

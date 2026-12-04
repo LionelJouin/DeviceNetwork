@@ -27,23 +27,17 @@ import (
 
 // One interface cannot be both moved into a Pod and the parent of macvlans.
 var _ = Describe("Shared parent", Label("capacity"), func() {
-	const cidr = "10.102.0.0/24"
-
 	f := framework.New("capacity")
 
 	It("keeps a host device claim pending while the interface carries a macvlan", Label("capacity-macvlan-first"), func(ctx context.Context) {
-		macvlan := f.CreateDeviceNetwork(ctx, framework.WithAddresses(
-			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), cidr))
-
-		hostDevice := framework.HostDeviceNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName))
-		hostDevice.Name = f.Namespace + "-host-device"
-		hostDevice = f.CreateDeviceNetwork(ctx, hostDevice)
+		macvlan := f.CreateDeviceNetwork(ctx, framework.MacvlanNetwork(
+			macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)))
+		hostDevice := f.CreateDeviceNetwork(ctx, framework.HostDeviceNetwork(
+			macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)))
 
 		f.RunPod(ctx, framework.Pod(macvlanNodeName), framework.ClaimTemplate(macvlan))
 
-		second := framework.Pod(macvlanNodeName)
-		second.Name = "second"
-		second = f.CreatePod(ctx, second, framework.ClaimTemplate(hostDevice))
+		second := f.CreatePod(ctx, framework.Pod(macvlanNodeName), framework.ClaimTemplate(hostDevice))
 
 		By("checking the Pod claiming the host device stays pending")
 		Consistently(f.PodPhase).WithContext(ctx).WithArguments(second).Should(Equal(v1.PodPending))
@@ -52,17 +46,12 @@ var _ = Describe("Shared parent", Label("capacity"), func() {
 	It("keeps a macvlan claim pending while the interface is claimed as a host device", Label("capacity-hostdevice-first"), func(ctx context.Context) {
 		hostDevice := f.CreateDeviceNetwork(ctx, framework.HostDeviceNetwork(
 			macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)))
-
-		macvlan := framework.WithAddresses(
-			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), cidr)
-		macvlan.Name = f.Namespace + "-macvlan"
-		macvlan = f.CreateDeviceNetwork(ctx, macvlan)
+		macvlan := f.CreateDeviceNetwork(ctx, framework.MacvlanNetwork(
+			macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)))
 
 		f.RunPod(ctx, framework.Pod(macvlanNodeName), framework.ClaimTemplate(hostDevice))
 
-		second := framework.Pod(macvlanNodeName)
-		second.Name = "second"
-		second = f.CreatePod(ctx, second, framework.ClaimTemplate(macvlan))
+		second := f.CreatePod(ctx, framework.Pod(macvlanNodeName), framework.ClaimTemplate(macvlan))
 
 		By("checking the Pod claiming the macvlan stays pending")
 		Consistently(f.PodPhase).WithContext(ctx).WithArguments(second).Should(Equal(v1.PodPending))

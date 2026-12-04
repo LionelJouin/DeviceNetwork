@@ -9,7 +9,9 @@ already deployed.
 - NRI enabled in the container runtime.
 - A schedulable node with a **spare** interface per test:
     - **`DeviceNetwork`**: a spare interface, via `--e2e.macvlan-node-name` and
-    `--e2e.macvlan-interface-name`.
+    `--e2e.macvlan-interface-name`, and on the same node an interface whose name
+    is not a valid device name (`ip link add 'E2E_dummy.@' type dummy`), via
+    `--e2e.unusual-interface-name`.
     - **`Macvlan`**: a spare interface, via `--e2e.macvlan-node-name` and
     `--e2e.macvlan-interface-name`.
     - **`HostDevice`**: a spare, movable interface, via `--e2e.hostdevice-node-name`
@@ -35,6 +37,7 @@ kubectl rollout status daemonset/devicenetwork --timeout=120s
 KUBECONFIG=/path/to/kubeconfig \
 go test ./test/e2e/... -v -count=1 -ginkgo.v \
     --e2e.macvlan-node-name=<node> --e2e.macvlan-interface-name=<iface> \
+    --e2e.unusual-interface-name=<iface> \
     --e2e.hostdevice-node-name=<node> --e2e.hostdevice-interface-name=<iface>
 ```
 

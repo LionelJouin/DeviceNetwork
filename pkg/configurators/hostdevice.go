@@ -140,7 +140,7 @@ func (hd *HostDevice) ExposedDevice(
 	deviceRes.AllowMultipleAllocations = ptr.To(false)
 
 	deviceRes.ConsumesCounters = append(deviceRes.ConsumesCounters, resourcev1.DeviceCounterConsumption{
-		CounterSet: hostDevice.Name,
+		CounterSet: CounterSetName(hostDevice.Name),
 		Counters: map[string]resourcev1.Counter{
 			"mutual-exclusion": {Value: maxCounter},
 		},

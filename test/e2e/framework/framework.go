@@ -48,6 +48,8 @@ type Framework struct {
 	// deviceNetworks are the names of the DeviceNetworks created by the spec:
 	// they are cluster-scoped, so deleting the namespace does not remove them.
 	deviceNetworks []string
+	// pods is the number of pods the spec created.
+	pods int
 	// hostPods are the pods used to look at the nodes, by node name.
 	hostPods map[string]*v1.Pod
 	// agentStopped is set between StopAgent and StartAgent.
@@ -87,6 +89,7 @@ func (f *Framework) beforeEach(ctx context.Context) {
 
 	f.Namespace = namespace.Name
 	f.deviceNetworks = nil
+	f.pods = 0
 	f.hostPods = map[string]*v1.Pod{}
 }
 

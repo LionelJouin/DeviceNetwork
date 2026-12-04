@@ -36,8 +36,7 @@ var _ = Describe("Driver restart", Label("resilience"), Serial, func() {
 		return framework.HostDeviceNetwork(hostDeviceNodeName, framework.InterfaceNamed(hostDeviceInterfaceName))
 	}
 	macvlanNetwork := func() *v1alpha1.DeviceNetwork {
-		return framework.WithAddresses(
-			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), "10.103.0.0/24")
+		return framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName))
 	}
 
 	// keepsInterface checks a running Pod keeps its interface over a restart
@@ -59,7 +58,6 @@ var _ = Describe("Driver restart", Label("resilience"), Serial, func() {
 
 		By("checking the claim is deleted")
 		Eventually(f.ResourceClaims).WithContext(ctx).Should(BeEmpty())
-
 	}
 
 	// attachesAfterStart checks a Pod created while the driver is stopped

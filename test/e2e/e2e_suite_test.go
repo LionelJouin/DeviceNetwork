@@ -28,6 +28,7 @@ import (
 var (
 	macvlanNodeName      string
 	macvlanInterfaceName string
+	unusualInterfaceName string
 
 	hostDeviceNodeName      string
 	hostDeviceInterfaceName string
@@ -36,6 +37,7 @@ var (
 func init() {
 	flag.StringVar(&macvlanNodeName, "e2e.macvlan-node-name", "", "Node with the interface to create macvlans on (required for macvlan tests)")
 	flag.StringVar(&macvlanInterfaceName, "e2e.macvlan-interface-name", "", "Host interface name to create macvlans on (required for macvlan tests)")
+	flag.StringVar(&unusualInterfaceName, "e2e.unusual-interface-name", "", "Host interface name, on the node of the macvlan tests, that is not a valid device name (required for DeviceNetwork tests)")
 	flag.StringVar(&hostDeviceNodeName, "e2e.hostdevice-node-name", "", "Node with the interface to move into a Pod as a host device (required for host device tests)")
 	flag.StringVar(&hostDeviceInterfaceName, "e2e.hostdevice-interface-name", "", "Host interface name to move into a Pod as a host device (required for host device tests)")
 }
@@ -57,6 +59,7 @@ func TestE2E(t *testing.T) {
 var _ = BeforeSuite(func() {
 	Expect(macvlanNodeName).NotTo(BeEmpty(), "--e2e.macvlan-node-name is required")
 	Expect(macvlanInterfaceName).NotTo(BeEmpty(), "--e2e.macvlan-interface-name is required")
+	Expect(unusualInterfaceName).NotTo(BeEmpty(), "--e2e.unusual-interface-name is required")
 	Expect(hostDeviceNodeName).NotTo(BeEmpty(), "--e2e.hostdevice-node-name is required")
 	Expect(hostDeviceInterfaceName).NotTo(BeEmpty(), "--e2e.hostdevice-interface-name is required")
 })

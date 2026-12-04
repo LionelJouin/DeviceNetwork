@@ -130,7 +130,7 @@ func (mcvln *Macvlan) ExposedDevice(
 	}
 
 	deviceRes.ConsumesCounters = append(deviceRes.ConsumesCounters, resourcev1.DeviceCounterConsumption{
-		CounterSet: hostDevice.Name,
+		CounterSet: CounterSetName(hostDevice.Name),
 		Counters: map[string]resourcev1.Counter{
 			"mutual-exclusion": {Value: one},
 		},

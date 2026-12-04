@@ -34,16 +34,12 @@ var _ = Describe("Connectivity", Label("connectivity"), func() {
 		hostDevice := f.CreateDeviceNetwork(ctx, framework.WithAddresses(
 			framework.HostDeviceNetwork(hostDeviceNodeName, framework.InterfaceNamed(hostDeviceInterfaceName)), cidr))
 
-		macvlan := framework.WithAddresses(
-			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), cidr)
-		macvlan.Name = f.Namespace + "-macvlan"
-		macvlan = f.CreateDeviceNetwork(ctx, macvlan)
+		macvlan := f.CreateDeviceNetwork(ctx, framework.WithAddresses(
+			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), cidr))
 
 		first := f.RunPod(ctx, framework.Pod(hostDeviceNodeName), framework.ClaimTemplate(hostDevice))
 
-		second := framework.Pod(macvlanNodeName)
-		second.Name = "second"
-		second = f.RunPod(ctx, second, framework.ClaimTemplate(macvlan))
+		second := f.RunPod(ctx, framework.Pod(macvlanNodeName), framework.ClaimTemplate(macvlan))
 
 		By("checking each Pod reaches the other")
 		Eventually(f.Ping).WithContext(ctx).WithArguments(first, f.ClaimStatus(ctx, second).IPs[0]).Should(Succeed())

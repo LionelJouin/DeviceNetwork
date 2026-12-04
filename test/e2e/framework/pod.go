@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -50,8 +51,14 @@ type Interface struct {
 // CreatePod creates the claim templates and the pod in the namespace of the
 // spec, with one claim of the pod per template, and returns the pod without
 // waiting for it to start. A template that already exists is shared with the
-// pods created before.
+// pods created before. A pod without a name is named "pod", followed from the
+// second one of the spec by its number.
 func (f *Framework) CreatePod(ctx context.Context, pod *v1.Pod, claims ...*resourcev1.ResourceClaimTemplate) *v1.Pod {
+	if pod.Name == "" {
+		f.pods++
+		pod.Name = numbered("pod", f.pods)
+	}
+
 	ginkgo.By(fmt.Sprintf("creating Pod %s with %d claim(s)", pod.Name, len(claims)))
 
 	for _, claim := range claims {
@@ -207,6 +214,41 @@ func parseInterfaces(links, addresses string) map[string]Interface {
 	}
 
 	return interfaces
+}
+
+// RDMADevices returns the RDMA devices the pod sees bound to the interface.
+//
+// An RDMA device is bound to an interface when one of its port GID backlinks
+// (gid_attrs/ndevs/*) names it.
+func (f *Framework) RDMADevices(ctx context.Context, pod *v1.Pod, interfaceName string) ([]string, error) {
+	stdout, err := f.Exec(ctx, pod, "sh", "-c",
+		`grep -l -x -F "$0" /sys/class/infiniband/*/ports/*/gid_attrs/ndevs/* 2>/dev/null | cut -d/ -f5 | sort -u`,
+		interfaceName)
+	if err != nil {
+		return nil, err
+	}
+
+	return strings.Fields(stdout), nil
+}
+
+// BeInCIDR matches an address, with or without its prefix length, that
+// belongs to the range.
+func BeInCIDR(cidr string) gomegatypes.GomegaMatcher {
+	return gomega.WithTransform(func(address string) (bool, error) {
+		prefix, err := netip.ParsePrefix(cidr)
+		if err != nil {
+			return false, fmt.Errorf("failed to parse range %q: %w", cidr, err)
+		}
+
+		ip, _, _ := strings.Cut(address, "/")
+
+		parsed, err := netip.ParseAddr(ip)
+		if err != nil {
+			return false, fmt.Errorf("failed to parse address %q: %w", address, err)
+		}
+
+		return prefix.Contains(parsed), nil
+	}, gomega.BeTrue())
 }
 
 // HaveInterface matches the interfaces of a pod that have the interface of

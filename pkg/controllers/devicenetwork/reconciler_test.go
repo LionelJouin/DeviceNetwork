@@ -19,8 +19,6 @@ package devicenetwork_test
 import (
 	"context"
 	"fmt"
-	"sort"
-	"strings"
 	"testing"
 	"time"
 
@@ -40,23 +38,48 @@ import (
 	"k8s.io/dynamic-resource-allocation/resourceslice"
 )
 
-// sliceSignature builds an order-independent, pointer-independent key for a
-// resourceslice.Slice so that Slices can be compared without caring which
-// order the reconciler happened to append them in.
-func sliceSignature(s resourceslice.Slice) string {
-	deviceNames := make([]string, len(s.Devices))
-	for i, d := range s.Devices {
-		deviceNames[i] = d.Name
+// macvlanNetwork returns a DeviceNetwork that offers macvlans, by its device
+// configuration "cfg", on every host device.
+func macvlanNetwork(name string) *v1alpha1.DeviceNetwork {
+	return &v1alpha1.DeviceNetwork{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec: v1alpha1.DeviceNetworkSpec{
+			DeviceSelectors: []v1alpha1.DeviceSelector{{Name: "sel"}},
+			DeviceConfigurations: []v1alpha1.DeviceConfiguration{
+				{Name: "cfg", DeviceSelectors: []string{"sel"}, DeviceType: new(v1alpha1.DeviceTypeMacvlan)},
+			},
+		},
 	}
-	sort.Strings(deviceNames)
+}
 
-	counterNames := make([]string, len(s.SharedCounters))
-	for i, c := range s.SharedCounters {
-		counterNames[i] = c.Name
+func hostDevice(name string) *host.Device {
+	return &host.Device{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec:       host.DeviceSpec{InterfaceName: name},
 	}
-	sort.Strings(counterNames)
+}
 
-	return "devices:" + strings.Join(deviceNames, ",") + "|counters:" + strings.Join(counterNames, ",")
+// wantDevice returns the device published for a host device by a macvlan
+// device configuration of a DeviceNetwork.
+func wantDevice(deviceNetwork, deviceConfiguration, hostDevice string) resourcev1.Device {
+	return resourcev1.Device{
+		Name: devicenetwork.DeviceName(deviceNetwork, deviceConfiguration, hostDevice),
+		Attributes: map[resourcev1.QualifiedName]resourcev1.DeviceAttribute{
+			resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeDeviceType):          {StringValue: new(string(v1alpha1.DeviceTypeMacvlan))},
+			resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetwork):          {StringValue: &deviceNetwork},
+			resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetworkKind):      {StringValue: new("DeviceNetwork")},
+			resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeDeviceConfiguration): {StringValue: &deviceConfiguration},
+			resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeHostDeviceName):      {StringValue: &hostDevice},
+		},
+	}
+}
+
+// wantCounterSet returns the counter set published for a host device.
+func wantCounterSet(hostDevice string) resourcev1.CounterSet {
+	return resourcev1.CounterSet{
+		Name:     configurators.CounterSetName(hostDevice),
+		Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: resource.MustParse("65536")}},
+	}
 }
 
 func newNodeLister(nodes ...*corev1.Node) corev1listers.NodeLister {
@@ -138,7 +161,7 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 		deviceCache          *host.DeviceCache
 		deviceConfigurators  map[v1alpha1.DeviceType]configurators.Configurator
 		wantErr              bool
-		wantResources        *resourceslice.DriverResources
+		wantSlices           []resourceslice.Slice
 	}{
 		{
 			name:                "node not found",
@@ -228,36 +251,10 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 				v1alpha1.DeviceTypeMacvlan: &fakeConfigurator{},
 			},
 			wantErr: false,
-			wantResources: func() *resourceslice.DriverResources {
-				deviceType := string(v1alpha1.DeviceTypeMacvlan)
-				podNetwork := "net1"
-				deviceCfg := "macvlan-cfg"
-				hostDevName := "eth0"
-				return &resourceslice.DriverResources{
-					Pools: map[string]resourceslice.Pool{
-						"node-a": {Slices: []resourceslice.Slice{
-							{
-								Devices: []resourcev1.Device{{
-									Name: "net1-macvlan-cfg-eth0",
-									Attributes: map[resourcev1.QualifiedName]resourcev1.DeviceAttribute{
-										resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeDeviceType):          {StringValue: &deviceType},
-										resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetwork):          {StringValue: &podNetwork},
-										resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetworkKind):      {StringValue: &podNetworkKind},
-										resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeDeviceConfiguration): {StringValue: &deviceCfg},
-										resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeHostDeviceName):      {StringValue: &hostDevName},
-									},
-								}},
-							},
-							{
-								SharedCounters: []resourcev1.CounterSet{{
-									Name:     hostDevName,
-									Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: resource.MustParse("65536")}},
-								}},
-							},
-						}},
-					},
-				}
-			}(),
+			wantSlices: []resourceslice.Slice{
+				{Devices: []resourcev1.Device{wantDevice("net1", "macvlan-cfg", "eth0")}},
+				{SharedCounters: []resourcev1.CounterSet{wantCounterSet("eth0")}},
+			},
 		},
 		{
 			name:           "no configurator for device type",
@@ -290,17 +287,8 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 			}),
 			deviceConfigurators: map[v1alpha1.DeviceType]configurators.Configurator{},
 			wantErr:             false,
-			wantResources: &resourceslice.DriverResources{
-				Pools: map[string]resourceslice.Pool{
-					"node-a": {Slices: []resourceslice.Slice{
-						{
-							Devices: []resourcev1.Device{},
-						},
-						{
-							SharedCounters: []resourcev1.CounterSet{},
-						},
-					}},
-				},
+			wantSlices: []resourceslice.Slice{
+				{Devices: []resourcev1.Device{}},
 			},
 		},
 		{
@@ -350,17 +338,8 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 				v1alpha1.DeviceTypeMacvlan: &fakeConfigurator{},
 			},
 			wantErr: false,
-			wantResources: &resourceslice.DriverResources{
-				Pools: map[string]resourceslice.Pool{
-					"node-a": {Slices: []resourceslice.Slice{
-						{
-							Devices: []resourcev1.Device{},
-						},
-						{
-							SharedCounters: []resourcev1.CounterSet{},
-						},
-					}},
-				},
+			wantSlices: []resourceslice.Slice{
+				{Devices: []resourcev1.Device{}},
 			},
 		},
 		{
@@ -405,49 +384,13 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 				v1alpha1.DeviceTypeMacvlan: &fakeConfigurator{},
 			},
 			wantErr: false,
-			wantResources: func() *resourceslice.DriverResources {
-				deviceType := string(v1alpha1.DeviceTypeMacvlan)
-				podNetwork := "net1"
-				hostDevName := "eth0"
-				cfgA := "cfg-a"
-				cfgB := "cfg-b"
-				return &resourceslice.DriverResources{
-					Pools: map[string]resourceslice.Pool{
-						"node-a": {Slices: []resourceslice.Slice{
-							{
-								Devices: []resourcev1.Device{
-									{
-										Name: "net1-cfg-a-eth0",
-										Attributes: map[resourcev1.QualifiedName]resourcev1.DeviceAttribute{
-											resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeDeviceType):          {StringValue: &deviceType},
-											resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetwork):          {StringValue: &podNetwork},
-											resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetworkKind):      {StringValue: &podNetworkKind},
-											resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeDeviceConfiguration): {StringValue: &cfgA},
-											resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeHostDeviceName):      {StringValue: &hostDevName},
-										},
-									},
-									{
-										Name: "net1-cfg-b-eth0",
-										Attributes: map[resourcev1.QualifiedName]resourcev1.DeviceAttribute{
-											resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeDeviceType):          {StringValue: &deviceType},
-											resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetwork):          {StringValue: &podNetwork},
-											resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetworkKind):      {StringValue: &podNetworkKind},
-											resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeDeviceConfiguration): {StringValue: &cfgB},
-											resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeHostDeviceName):      {StringValue: &hostDevName},
-										},
-									},
-								},
-							},
-							{
-								SharedCounters: []resourcev1.CounterSet{{
-									Name:     hostDevName,
-									Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: resource.MustParse("65536")}},
-								}},
-							},
-						}},
-					},
-				}
-			}(),
+			wantSlices: []resourceslice.Slice{
+				{Devices: []resourcev1.Device{
+					wantDevice("net1", "cfg-a", "eth0"),
+					wantDevice("net1", "cfg-b", "eth0"),
+				}},
+				{SharedCounters: []resourcev1.CounterSet{wantCounterSet("eth0")}},
+			},
 		},
 		{
 			// A single device matched by two DeviceSelectors that are both
@@ -486,50 +429,49 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 				v1alpha1.DeviceTypeMacvlan: &fakeConfigurator{},
 			},
 			wantErr: false,
-			wantResources: func() *resourceslice.DriverResources {
-				deviceType := string(v1alpha1.DeviceTypeMacvlan)
-				podNetwork := "net1"
-				hostDevName := "eth0"
-				cfg := "cfg"
-				duplicateDevice := resourcev1.Device{
-					Name: "net1-cfg-eth0",
-					Attributes: map[resourcev1.QualifiedName]resourcev1.DeviceAttribute{
-						resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeDeviceType):          {StringValue: &deviceType},
-						resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetwork):          {StringValue: &podNetwork},
-						resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributePodNetworkKind):      {StringValue: &podNetworkKind},
-						resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeDeviceConfiguration): {StringValue: &cfg},
-						resourcev1.QualifiedName(v1alpha1.NetworkInterfaceAttributeHostDeviceName):      {StringValue: &hostDevName},
-					},
-				}
-				return &resourceslice.DriverResources{
-					Pools: map[string]resourceslice.Pool{
-						"node-a": {Slices: []resourceslice.Slice{
-							{
-								Devices: []resourcev1.Device{duplicateDevice},
-							},
-							{
-								SharedCounters: []resourcev1.CounterSet{{
-									Name:     hostDevName,
-									Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: resource.MustParse("65536")}},
-								}},
-							},
-						}},
-					},
-				}
-			}(),
+			wantSlices: []resourceslice.Slice{
+				{Devices: []resourcev1.Device{wantDevice("net1", "cfg", "eth0")}},
+				{SharedCounters: []resourcev1.CounterSet{wantCounterSet("eth0")}},
+			},
 		},
-		// todo: test case with high limit of devices to ensure that the reconciler
-		//  can handle large numbers of devices without running into performance issues or timeouts.
+		{
+			// Whatever the order they are listed in: the DeviceNetworks by
+			// name, then the host devices by name.
+			name:           "devices are published in the same order every time",
+			nodeName:       "node-a",
+			podNetworkKind: podNetworkKind,
+			nodeLister: newNodeLister(&corev1.Node{
+				ObjectMeta: metav1.ObjectMeta{Name: "node-a"},
+			}),
+			deviceNetworkLister: newDeviceNetworkLister(macvlanNetwork("net-b"), macvlanNetwork("net-a")),
+			publishResourcesFunc: func(_ context.Context, _ resourceslice.DriverResources) error {
+				return nil
+			},
+			deviceCache: newDeviceCache(t, hostDevice("eth1"), hostDevice("eth0")),
+			deviceConfigurators: map[v1alpha1.DeviceType]configurators.Configurator{
+				v1alpha1.DeviceTypeMacvlan: &fakeConfigurator{},
+			},
+			wantSlices: []resourceslice.Slice{
+				{Devices: []resourcev1.Device{
+					wantDevice("net-a", "cfg", "eth0"),
+					wantDevice("net-a", "cfg", "eth1"),
+					wantDevice("net-b", "cfg", "eth0"),
+					wantDevice("net-b", "cfg", "eth1"),
+				}},
+				{SharedCounters: []resourcev1.CounterSet{wantCounterSet("eth0"), wantCounterSet("eth1")}},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var captured *resourceslice.DriverResources
+			var published *resourceslice.DriverResources
+
 			publish := tt.publishResourcesFunc
-			if publish != nil && tt.wantResources != nil {
-				orig := publish
-				publish = func(ctx context.Context, dr resourceslice.DriverResources) error {
-					captured = &dr
-					return orig(ctx, dr)
+			if publish != nil {
+				publish = func(ctx context.Context, resources resourceslice.DriverResources) error {
+					published = &resources
+
+					return tt.publishResourcesFunc(ctx, resources)
 				}
 			}
 
@@ -537,28 +479,80 @@ func TestDeviceNetworkReconciler_Reconcile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("could not construct receiver type: %v", err)
 			}
-			gotErr := dnr.Reconcile(t.Context())
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("Reconcile() failed: %v", gotErr)
-				}
-				return
-			}
-			if tt.wantErr {
-				t.Fatal("Reconcile() succeeded unexpectedly")
+
+			err = dnr.Reconcile(t.Context())
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Reconcile() error = %v, wantErr %v", err, tt.wantErr)
 			}
 
-			if tt.wantResources != nil && captured != nil {
-				diff := cmp.Diff(*tt.wantResources, *captured,
-					cmpopts.EquateEmpty(),
-					cmpopts.SortSlices(func(a, b resourceslice.Slice) bool {
-						return sliceSignature(a) < sliceSignature(b)
-					}),
-				)
-				if diff != "" {
-					t.Errorf("published resources mismatch (-want +got):\n%s", diff)
-				}
+			if tt.wantSlices == nil {
+				return
+			}
+
+			if published == nil {
+				t.Fatal("Reconcile() published nothing")
+			}
+
+			want := resourceslice.DriverResources{
+				Pools: map[string]resourceslice.Pool{tt.nodeName: {Slices: tt.wantSlices}},
+			}
+
+			if diff := cmp.Diff(want, *published, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("published resources mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestDeviceNetworkReconciler_Reconcile_sliceLimits checks more devices than
+// a ResourceSlice holds are published in several slices.
+func TestDeviceNetworkReconciler_Reconcile_sliceLimits(t *testing.T) {
+	const hostDeviceCount = 70
+
+	hostDevices := make([]*host.Device, 0, hostDeviceCount)
+	for i := range hostDeviceCount {
+		hostDevices = append(hostDevices, hostDevice(fmt.Sprintf("eth%d", i)))
+	}
+
+	var deviceCounts, counterSetCounts []int
+
+	dnr, err := devicenetwork.NewReconciler(
+		"node-a",
+		"DeviceNetwork",
+		newNodeLister(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-a"}}),
+		newDeviceNetworkLister(macvlanNetwork("net1")),
+		func(_ context.Context, resources resourceslice.DriverResources) error {
+			for _, slice := range resources.Pools["node-a"].Slices {
+				if len(slice.Devices) != 0 {
+					deviceCounts = append(deviceCounts, len(slice.Devices))
+				}
+
+				if len(slice.SharedCounters) != 0 {
+					counterSetCounts = append(counterSetCounts, len(slice.SharedCounters))
+				}
+			}
+
+			return nil
+		},
+		newDeviceCache(t, hostDevices...),
+		map[v1alpha1.DeviceType]configurators.Configurator{v1alpha1.DeviceTypeMacvlan: &fakeConfigurator{}},
+	)
+	if err != nil {
+		t.Fatalf("could not construct receiver type: %v", err)
+	}
+
+	err = dnr.Reconcile(t.Context())
+	if err != nil {
+		t.Fatalf("Reconcile() failed: %v", err)
+	}
+
+	// 70 devices: at most 64 in a slice.
+	if diff := cmp.Diff([]int{64, 6}, deviceCounts); diff != "" {
+		t.Errorf("devices in each slice mismatch (-want +got):\n%s", diff)
+	}
+
+	// 70 counter sets: at most 8 in a slice.
+	if diff := cmp.Diff([]int{8, 8, 8, 8, 8, 8, 8, 8, 6}, counterSetCounts); diff != "" {
+		t.Errorf("counter sets in each slice mismatch (-want +got):\n%s", diff)
 	}
 }

@@ -29,11 +29,12 @@ import (
 )
 
 // CreateDeviceNetwork creates the DeviceNetwork and returns it as created. A
-// network without a name is named after the namespace of the spec. The
-// framework deletes it after the spec.
+// network without a name is named after the namespace of the spec, followed
+// from the second one of the spec by its number. The framework deletes it
+// after the spec.
 func (f *Framework) CreateDeviceNetwork(ctx context.Context, network *v1alpha1.DeviceNetwork) *v1alpha1.DeviceNetwork {
 	if network.Name == "" {
-		network.Name = f.Namespace
+		network.Name = numbered(f.Namespace, len(f.deviceNetworks)+1)
 	}
 
 	ginkgo.By(fmt.Sprintf("creating DeviceNetwork %s", network.Name))
@@ -118,4 +119,14 @@ func (f *Framework) ClaimStatus(ctx context.Context, pod *v1.Pod) *resourcev1.Ne
 	}).Should(gomega.Succeed())
 
 	return data
+}
+
+// numbered returns the name of the first object of a spec, followed from the
+// second one by its number.
+func numbered(name string, number int) string {
+	if number == 1 {
+		return name
+	}
+
+	return fmt.Sprintf("%s-%d", name, number)
 }

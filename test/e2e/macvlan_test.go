@@ -18,7 +18,6 @@ package e2e_test
 
 import (
 	"context"
-	"net"
 
 	"github.com/lioneljouin/devicenetwork/test/e2e/framework"
 	. "github.com/onsi/ginkgo/v2"
@@ -41,14 +40,7 @@ var _ = Describe("Macvlan", Label("macvlan"), func() {
 
 		By("checking the claim reports an address of the network")
 		status := f.ClaimStatus(ctx, pod)
-		Expect(status.IPs).NotTo(BeEmpty())
-
-		ip, _, err := net.ParseCIDR(status.IPs[0])
-		Expect(err).NotTo(HaveOccurred())
-
-		_, subnet, err := net.ParseCIDR(cidr)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(subnet.Contains(ip)).To(BeTrue(), "allocated IP %s is not in %s", ip, cidr)
+		Expect(status.IPs).To(ConsistOf(framework.BeInCIDR(cidr)))
 
 		By("checking the macvlan interface is inside the Pod, up, with the addresses the claim reports")
 		Eventually(f.Interfaces).WithContext(ctx).WithArguments(pod).Should(framework.HaveInterface(status))
@@ -64,8 +56,8 @@ var _ = Describe("Macvlan", Label("macvlan"), func() {
 	})
 
 	It("leaves no interface on the node, and the parent for another Pod", Label("macvlan-release"), func(ctx context.Context) {
-		network := f.CreateDeviceNetwork(ctx, framework.WithAddresses(
-			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), cidr))
+		network := f.CreateDeviceNetwork(ctx, framework.MacvlanNetwork(
+			macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)))
 		claim := framework.ClaimTemplate(network)
 
 		before, err := f.HostInterfaces(ctx, macvlanNodeName)
@@ -78,9 +70,7 @@ var _ = Describe("Macvlan", Label("macvlan"), func() {
 		Eventually(f.HostInterfaces).WithContext(ctx).WithArguments(macvlanNodeName).Should(HaveLen(len(before)))
 		Expect(f.HostInterfaces(ctx, macvlanNodeName)).To(HaveKey(macvlanInterfaceName))
 
-		second := framework.Pod(macvlanNodeName)
-		second.Name = "second"
-		second = f.RunPod(ctx, second, claim)
+		second := f.RunPod(ctx, framework.Pod(macvlanNodeName), claim)
 
 		By("checking the macvlan interface is inside the second Pod")
 		Eventually(f.Interfaces).WithContext(ctx).WithArguments(second).Should(HaveKey(f.ClaimStatus(ctx, second).InterfaceName))
@@ -95,9 +85,7 @@ var _ = Describe("Macvlan", Label("macvlan"), func() {
 
 		first := f.RunPod(ctx, framework.Pod(macvlanNodeName), claim)
 
-		second := framework.Pod(macvlanNodeName)
-		second.Name = "second"
-		second = f.RunPod(ctx, second, claim)
+		second := f.RunPod(ctx, framework.Pod(macvlanNodeName), claim)
 
 		By("checking each Pod reaches the other")
 		Eventually(f.Ping).WithContext(ctx).WithArguments(first, f.ClaimStatus(ctx, second).IPs[0]).Should(Succeed())

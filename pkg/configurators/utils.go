@@ -20,6 +20,8 @@ import (
 	"encoding/hex"
 	"math/rand/v2"
 	"net"
+
+	"github.com/lioneljouin/devicenetwork/pkg/names"
 )
 
 const (
@@ -47,4 +49,10 @@ func randomHardwareAddress() net.HardwareAddr {
 	address[0] = address[0]&^0x01 | 0x02
 
 	return address
+}
+
+// CounterSetName returns the name of the counter set of a host device, which
+// the devices exposed for the host device consume.
+func CounterSetName(hostDeviceName string) string {
+	return names.DNSLabel(hostDeviceName)
 }

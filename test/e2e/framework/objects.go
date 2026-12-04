@@ -154,10 +154,10 @@ func ClaimTemplate(network *v1alpha1.DeviceNetwork) *resourcev1.ResourceClaimTem
 	}
 }
 
-// Pod returns a pod that sleeps on the given node. RunPod adds its claims.
+// Pod returns a pod that sleeps on the given node. CreatePod names it and
+// adds its claims.
 func Pod(node string) *v1.Pod {
 	return &v1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: "pod"},
 		Spec: v1.PodSpec{
 			NodeSelector: map[string]string{v1.LabelHostname: node},
 			Tolerations: []v1.Toleration{

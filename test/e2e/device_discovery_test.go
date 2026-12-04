@@ -53,8 +53,13 @@ var _ = Describe("DeviceNetwork", Label("devicenetwork"), func() {
 	}
 
 	It("publishes only the selected interface for macvlans", Label("devicenetwork-publish-macvlan"), func(ctx context.Context) {
-		publishesOnly(ctx, framework.WithAddresses(
-			framework.MacvlanNetwork(macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), "10.99.0.0/24"), macvlanInterfaceName)
+		publishesOnly(ctx, framework.MacvlanNetwork(
+			macvlanNodeName, framework.InterfaceNamed(macvlanInterfaceName)), macvlanInterfaceName)
+	})
+
+	It("publishes an interface whose name is not a valid device name", Label("devicenetwork-publish-unusual-name"), func(ctx context.Context) {
+		publishesOnly(ctx, framework.MacvlanNetwork(
+			macvlanNodeName, framework.InterfaceNamed(unusualInterfaceName)), unusualInterfaceName)
 	})
 
 	It("publishes only the selected interface as a host device", Label("devicenetwork-publish-hostdevice"), func(ctx context.Context) {

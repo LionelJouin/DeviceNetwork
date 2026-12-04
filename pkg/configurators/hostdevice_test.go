@@ -160,7 +160,7 @@ func TestHostDevice_ExposedDevice(t *testing.T) {
 				Capacity:                 map[resourcev1.QualifiedName]resourcev1.DeviceCapacity{},
 				AllowMultipleAllocations: ptr.To(false),
 				ConsumesCounters: []resourcev1.DeviceCounterConsumption{
-					{CounterSet: "eth0", Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: maxCounter}}},
+					{CounterSet: CounterSetName("eth0"), Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: maxCounter}}},
 				},
 			},
 			wantErr: false,
@@ -182,7 +182,7 @@ func TestHostDevice_ExposedDevice(t *testing.T) {
 				Attributes:               map[resourcev1.QualifiedName]resourcev1.DeviceAttribute{},
 				AllowMultipleAllocations: ptr.To(false),
 				ConsumesCounters: []resourcev1.DeviceCounterConsumption{
-					{CounterSet: "eth0", Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: maxCounter}}},
+					{CounterSet: CounterSetName("eth0"), Counters: map[string]resourcev1.Counter{"mutual-exclusion": {Value: maxCounter}}},
 				},
 			},
 			wantErr: false,
