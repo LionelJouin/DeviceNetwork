@@ -21,7 +21,7 @@ set -o pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
 # renovate: datasource=docker depName=renovate/renovate
-readonly VERSION="45.13.1"
+readonly VERSION="45.15.3"
 
 docker run --rm \
     -v "$(pwd):/usr/src/app" \
