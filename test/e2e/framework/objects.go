@@ -44,7 +44,7 @@ const (
 
 	// testImage is the container image of the pods built by Pod.
 	// renovate: datasource=docker depName=alpine
-	testImage = "alpine:3.24.4"
+	testImage = "alpine:3.25.0"
 
 	deviceSelectorName = "target"
 )
