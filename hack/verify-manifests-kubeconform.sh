@@ -25,7 +25,7 @@ readonly VERSION="v0.8.0"
 # renovate: datasource=docker depName=mikefarah/yq
 readonly YQ_VERSION="4.54.3"
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-readonly KUBERNETES_VERSION="v1.37.3"
+readonly KUBERNETES_VERSION="v1.37.4"
 
 SCHEMAS="$(mktemp -d)"
 chmod 755 "${SCHEMAS}"
