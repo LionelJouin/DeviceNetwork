@@ -20,8 +20,10 @@ package nri
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/containerd/nri/pkg/api"
 	"github.com/containerd/nri/pkg/stub"
@@ -32,11 +34,12 @@ import (
 	"k8s.io/klog/v2"
 )
 
-// PodResourceStore is an interface to get and delete resource claims associated with a pod.
-// It is used by the NRI plugin to manage resource claims for pods when the pod is created and deleted.
+var errNotRegistered = errors.New("not registered to the container runtime")
+
+// PodResourceStore is an interface to get the resource claims prepared for a
+// pod.
 type PodResourceStore interface {
 	Get(podUID types.UID) []*resourcev1.ResourceClaim
-	Delete(podUID types.UID)
 }
 
 // Plugin is the NRI plugin of the driver.
@@ -50,6 +53,7 @@ type Plugin struct {
 	configurationProcesses map[types.UID]*configurationProcess
 	runContext             context.Context
 	mu                     sync.Mutex
+	registered             atomic.Bool
 }
 
 // NewPlugin creates the NRI plugin.
@@ -76,6 +80,8 @@ func (p *Plugin) Run(ctx context.Context) error {
 	opts := []stub.Option{
 		stub.WithPluginName(p.pluginName),
 		stub.WithPluginIdx(p.pluginIndex),
+		// Called when the connection to the container runtime is lost.
+		stub.WithOnClose(func() { p.registered.Store(false) }),
 	}
 
 	var err error
@@ -86,9 +92,36 @@ func (p *Plugin) Run(ctx context.Context) error {
 
 	p.runContext = ctx
 
+	defer p.registered.Store(false)
+
 	err = p.stub.Run(ctx)
 	if err != nil {
 		return fmt.Errorf("plugin exited with error: %w", err)
+	}
+
+	return nil
+}
+
+// Synchronize is called once by the container runtime when the plugin
+// registers, before the first request about a pod or a container.
+func (p *Plugin) Synchronize(
+	ctx context.Context,
+	pods []*api.PodSandbox,
+	containers []*api.Container,
+) ([]*api.ContainerUpdate, error) {
+	klog.FromContext(ctx).Info("Registered to the container runtime", "pods", len(pods), "containers", len(containers))
+
+	p.registered.Store(true)
+
+	return nil, nil
+}
+
+// Healthy returns an error while the container runtime does not send its
+// requests to the plugin: before its registration, and after the connection
+// to the container runtime is lost, which also makes Run return.
+func (p *Plugin) Healthy(_ context.Context) error {
+	if !p.registered.Load() {
+		return errNotRegistered
 	}
 
 	return nil

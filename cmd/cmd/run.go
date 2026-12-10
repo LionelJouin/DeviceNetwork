@@ -28,6 +28,7 @@ import (
 	"github.com/lioneljouin/devicenetwork/pkg/configurators"
 	"github.com/lioneljouin/devicenetwork/pkg/controllers/devicenetwork"
 	"github.com/lioneljouin/devicenetwork/pkg/driver"
+	"github.com/lioneljouin/devicenetwork/pkg/health"
 	"github.com/lioneljouin/devicenetwork/pkg/host"
 	"github.com/lioneljouin/devicenetwork/pkg/nri"
 	"github.com/lioneljouin/devicenetwork/pkg/resolver"
@@ -52,6 +53,7 @@ type runOptions struct {
 	podNetworkKind string
 	DRADriverName  string
 	NodeName       string
+	healthAddress  string
 	verbosity      int
 }
 
@@ -100,6 +102,13 @@ func newCmdRun() *cobra.Command {
 		"node-name",
 		"",
 		"Node Name.",
+	)
+
+	cmd.Flags().StringVar(
+		&runOpts.healthAddress,
+		"health-address",
+		"127.0.0.1:9753",
+		"Address the health of the driver is served at, for the probes of the kubelet.",
 	)
 
 	cmd.Flags().IntVar(
@@ -158,7 +167,14 @@ func (ro *runOptions) run(ctx context.Context) error {
 		return fmt.Errorf("failed to create resolver: %w", err)
 	}
 
+	// The claims prepared before a restart are still the ones of running
+	// pods, whose sandbox can be created again at any time.
 	memoryStore := store.NewMemory()
+
+	err = memoryStore.Restore(ctx, kubeClient, ro.DRADriverName, ro.NodeName)
+	if err != nil {
+		return fmt.Errorf("failed to restore the prepared resource claims: %w", err)
+	}
 
 	deviceConfigurators := map[v1alpha1.DeviceType]configurators.Configurator{
 		v1alpha1.DeviceTypeMacvlan: &configurators.Macvlan{
@@ -205,6 +221,14 @@ func (ro *runOptions) run(ctx context.Context) error {
 		return fmt.Errorf("failed to create device network controller: %w", err)
 	}
 
+	// The driver is healthy while the kubelet, which sends it the claims to
+	// prepare, and the container runtime, which sends it the pods to
+	// configure, have it registered and get its answers.
+	healthServer := health.NewServer(ro.healthAddress, map[string]health.Check{
+		"DRA plugin": draDriver.Healthy,
+		"NRI plugin": nriPlugin.Healthy,
+	})
+
 	deviceNetworkInformerFactory.Start(ctx.Done())
 	nodeInformerFactory.Start(ctx.Done())
 	resourceSliceInformerFactory.Start(ctx.Done())
@@ -222,6 +246,7 @@ func (ro *runOptions) run(ctx context.Context) error {
 		"Device cache":             func(ctx context.Context) error { return deviceCache.Run(ctx, 1) },
 		"DeviceNetwork controller": func(ctx context.Context) error { return deviceNetworkController.Run(ctx, 1) },
 		"NRI plugin":               nriPlugin.Run,
+		"Health server":            healthServer.Run,
 	} {
 		components.Go(func() error {
 			err := run(componentsCtx)

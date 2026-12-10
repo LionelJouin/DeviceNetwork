@@ -82,6 +82,21 @@ var _ = Describe("Driver restart", Label("resilience"), Serial, func() {
 		Eventually(f.Interfaces).WithContext(ctx).WithArguments(pod).Should(HaveKey(f.ClaimStatus(ctx, pod).InterfaceName))
 	}
 
+	// recoversInterface checks a Pod whose sandbox is created again after a
+	// restart of the driver gets its interface again: the kubelet does not
+	// ask the driver to prepare the claim a second time.
+	recoversInterface := func(ctx context.Context, network *v1alpha1.DeviceNetwork, node string) {
+		network = f.CreateDeviceNetwork(ctx, network)
+		pod := f.RunPod(ctx, framework.Pod(node), framework.ClaimTemplate(network))
+		status := f.ClaimStatus(ctx, pod)
+
+		f.RestartAgent(ctx)
+		f.RecreateSandbox(ctx, pod)
+
+		By("checking the interface is inside the Pod again, up, with what the claim reports")
+		Eventually(f.Interfaces).WithContext(ctx).WithArguments(pod).Should(framework.HaveInterface(status))
+	}
+
 	It("keeps the host device of a running Pod and releases it afterwards", Label("resilience-restart-hostdevice"), func(ctx context.Context) {
 		keepsInterface(ctx, hostDeviceNetwork(), hostDeviceNodeName)
 
@@ -91,6 +106,14 @@ var _ = Describe("Driver restart", Label("resilience"), Serial, func() {
 
 	It("keeps the macvlan of a running Pod and releases it afterwards", Label("resilience-restart-macvlan"), func(ctx context.Context) {
 		keepsInterface(ctx, macvlanNetwork(), macvlanNodeName)
+	})
+
+	It("gives back its host device to a Pod whose sandbox is created again", Label("resilience-sandbox-hostdevice"), func(ctx context.Context) {
+		recoversInterface(ctx, hostDeviceNetwork(), hostDeviceNodeName)
+	})
+
+	It("gives back its macvlan to a Pod whose sandbox is created again", Label("resilience-sandbox-macvlan"), func(ctx context.Context) {
+		recoversInterface(ctx, macvlanNetwork(), macvlanNodeName)
 	})
 
 	It("attaches a host device to a Pod created while the driver was stopped", Label("resilience-stopped-hostdevice"), func(ctx context.Context) {

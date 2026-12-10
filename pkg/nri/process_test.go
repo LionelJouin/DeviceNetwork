@@ -342,3 +342,40 @@ func Test_configurationProcess_concurrentAccess(t *testing.T) {
 	<-done
 	cp.terminate()
 }
+
+// TestPlugin_Healthy checks the plugin is healthy once the container runtime
+// has synchronized with it.
+func TestPlugin_Healthy(t *testing.T) {
+	tests := []struct {
+		name         string
+		synchronized bool
+		wantErr      error
+	}{
+		{
+			name:    "before the container runtime synchronizes",
+			wantErr: errNotRegistered,
+		},
+		{
+			name:         "after the container runtime synchronized",
+			synchronized: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plugin := NewPlugin("plugin", "00", "device.network", nil, nil)
+
+			if tt.synchronized {
+				_, err := plugin.Synchronize(t.Context(), nil, nil)
+				if err != nil {
+					t.Fatalf("Synchronize() error = %v, want nil", err)
+				}
+			}
+
+			err := plugin.Healthy(t.Context())
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("Healthy() error = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}

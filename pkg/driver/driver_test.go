@@ -825,3 +825,91 @@ func memoryStore(t *testing.T, d *Driver) *store.Memory {
 
 	return memory
 }
+
+func TestDriver_UnprepareResourceClaims(t *testing.T) {
+	claim := func(name string) *resourcev1.ResourceClaim {
+		return &resourcev1.ResourceClaim{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", UID: types.UID(name)}}
+	}
+
+	tests := []struct {
+		name string
+		// prepared are the names of the claims stored for the pod.
+		prepared   []string
+		unprepare  []string
+		wantResult map[types.UID]error
+		// wantStored are the names of the claims left for the pod.
+		wantStored []string
+	}{
+		{
+			name:       "the only claim of the pod",
+			prepared:   []string{"claim-1"},
+			unprepare:  []string{"claim-1"},
+			wantResult: map[types.UID]error{"claim-1": nil},
+		},
+		{
+			name:       "one of the two claims of the pod",
+			prepared:   []string{"claim-1", "claim-2"},
+			unprepare:  []string{"claim-1"},
+			wantResult: map[types.UID]error{"claim-1": nil},
+			wantStored: []string{"claim-2"},
+		},
+		{
+			name:       "the two claims of the pod",
+			prepared:   []string{"claim-1", "claim-2"},
+			unprepare:  []string{"claim-1", "claim-2"},
+			wantResult: map[types.UID]error{"claim-1": nil, "claim-2": nil},
+		},
+		{
+			// The kubelet can ask again for a claim that is already gone.
+			name:       "a claim that is not prepared",
+			prepared:   []string{"claim-1"},
+			unprepare:  []string{"unknown"},
+			wantResult: map[types.UID]error{"unknown": nil},
+			wantStored: []string{"claim-1"},
+		},
+		{
+			name:       "no claim",
+			prepared:   []string{"claim-1"},
+			wantResult: map[types.UID]error{},
+			wantStored: []string{"claim-1"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			driver := newTestDriver(t, fake.NewClientset(), &fakeDeviceResolver{}, nil)
+
+			for _, name := range tt.prepared {
+				driver.podResourceStore.Add("pod", claim(name))
+			}
+
+			claims := make([]kubeletplugin.NamespacedObject, 0, len(tt.unprepare))
+			for _, name := range tt.unprepare {
+				claims = append(claims, kubeletplugin.NamespacedObject{
+					UID:            types.UID(name),
+					NamespacedName: types.NamespacedName{Namespace: "default", Name: name},
+				})
+			}
+
+			result, err := driver.UnprepareResourceClaims(t.Context(), claims)
+			if err != nil {
+				t.Fatalf("UnprepareResourceClaims() failed: %v", err)
+			}
+
+			if diff := cmp.Diff(tt.wantResult, result); diff != "" {
+				t.Errorf("UnprepareResourceClaims() mismatch (-want +got):\n%s", diff)
+			}
+
+			claimsLeft := memoryStore(t, driver).Get("pod")
+			stored := make([]string, 0, len(claimsLeft))
+
+			for _, claim := range claimsLeft {
+				stored = append(stored, claim.Name)
+			}
+
+			if diff := cmp.Diff(tt.wantStored, stored, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("claims stored for the pod mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

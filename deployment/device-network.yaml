@@ -97,6 +97,23 @@ spec:
         securityContext:
           privileged: true
           readOnlyRootFilesystem: true
+        startupProbe:
+          httpGet:
+            host: 127.0.0.1
+            path: /healthz
+            port: 9753
+          periodSeconds: 1
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            host: 127.0.0.1
+            path: /healthz
+            port: 9753
+        livenessProbe:
+          httpGet:
+            host: 127.0.0.1
+            path: /healthz
+            port: 9753
         volumeMounts:
         - name: cri-socket
           mountPath: /var/run/nri/nri.sock

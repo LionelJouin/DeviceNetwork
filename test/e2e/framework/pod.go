@@ -121,6 +121,39 @@ func (f *Framework) DeletePod(ctx context.Context, pod *v1.Pod) {
 	}).Should(gomega.Succeed())
 }
 
+// RecreateSandbox stops the sandbox of the pod and waits for the kubelet to
+// have started the pod again in a new one. The pod keeps its name and its
+// claims, and gets a new network namespace.
+func (f *Framework) RecreateSandbox(ctx context.Context, pod *v1.Pod) {
+	ginkgo.By(fmt.Sprintf("recreating the sandbox of Pod %s", pod.Name))
+
+	restarts, err := f.restarts(ctx, pod)
+	gomega.Expect(err).NotTo(gomega.HaveOccurred())
+
+	// The processes of the pod share one namespace (see Pod): the first one
+	// is the process of the sandbox, which ends with it.
+	_, err = f.Exec(ctx, pod, "kill", "1")
+	gomega.Expect(err).NotTo(gomega.HaveOccurred())
+
+	gomega.Eventually(f.restarts).WithContext(ctx).WithArguments(pod).WithTimeout(podStartTimeout).
+		Should(gomega.Equal(restarts+1), "pod %s was not started again", pod.Name)
+}
+
+// restarts returns how many times the container of the pod was started again.
+// It fails while the container is not running.
+func (f *Framework) restarts(ctx context.Context, pod *v1.Pod) (int32, error) {
+	current, err := f.KubeClient.CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	if err != nil {
+		return 0, fmt.Errorf("failed to get pod %s: %w", pod.Name, err)
+	}
+
+	if len(current.Status.ContainerStatuses) != 1 || current.Status.ContainerStatuses[0].State.Running == nil {
+		return 0, fmt.Errorf("the container of pod %s is not running", pod.Name)
+	}
+
+	return current.Status.ContainerStatuses[0].RestartCount, nil
+}
+
 // Exec runs the command in the container of the pod and returns its standard
 // output.
 func (f *Framework) Exec(ctx context.Context, pod *v1.Pod, command ...string) (string, error) {

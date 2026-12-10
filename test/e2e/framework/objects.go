@@ -167,6 +167,9 @@ func Pod(node string) *v1.Pod {
 			// The container ignores SIGTERM: without this, each deletion
 			// waits for the default 30 seconds.
 			TerminationGracePeriodSeconds: new(int64(1)),
+			// The container sees the process of the sandbox, which lets
+			// RecreateSandbox stop it.
+			ShareProcessNamespace: new(true),
 			Containers: []v1.Container{
 				{
 					Name:            ContainerName,

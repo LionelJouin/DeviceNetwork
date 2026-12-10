@@ -51,6 +51,7 @@ var _ kubeletplugin.DRAPlugin = &Driver{}
 // PodResourceStore is an interface to store ResourceClaims of pods.
 type PodResourceStore interface {
 	Add(podUID types.UID, allocation *resourcev1.ResourceClaim)
+	Delete(claimUID types.UID)
 }
 
 // deviceResolver is an interface to resolve devices for a given ResourceClaim.
@@ -64,6 +65,7 @@ type Driver struct {
 	driverName          string
 	kubeClient          kubernetes.Interface
 	draPlugin           *kubeletplugin.Helper
+	healthChecker       *healthChecker
 	podResourceStore    PodResourceStore
 	deviceResolver      deviceResolver
 	deviceConfigurators map[v1alpha1.DeviceType]configurators.Configurator
@@ -110,6 +112,13 @@ func Start(
 
 	driver.draPlugin = plugin
 
+	driver.healthChecker, err = newHealthChecker(driverName, plugin)
+	if err != nil {
+		plugin.Stop()
+
+		return nil, fmt.Errorf("failed to create the health checker: %w", err)
+	}
+
 	err = wait.PollUntilContextTimeout(ctx, 1*time.Second, 30*time.Second, true, func(context.Context) (bool, error) {
 		status := driver.draPlugin.RegistrationStatus()
 		if status == nil {
@@ -127,9 +136,19 @@ func Start(
 
 // Stop the DRA Kubelet plugin.
 func (d *Driver) Stop() {
+	if d.healthChecker != nil {
+		d.healthChecker.close()
+	}
+
 	if d.draPlugin != nil {
 		d.draPlugin.Stop()
 	}
+}
+
+// Healthy returns an error when the DRA Kubelet plugin cannot serve the
+// kubelet: it is not registered, or it does not answer.
+func (d *Driver) Healthy(ctx context.Context) error {
+	return d.healthChecker.check(ctx)
 }
 
 // PublishResources publishes the given resources via the DRA Kubelet plugin.
@@ -150,7 +169,7 @@ func (d *Driver) PrepareResourceClaims(ctx context.Context, claims []*resourcev1
 
 		var claimResult kubeletplugin.PrepareResult
 		if err != nil {
-			klog.FromContext(ctx).Error(err, "error unpreparing ressources for a claim", "claim.Namespace", claim.Namespace, "claim.Name", claim.Name)
+			klog.FromContext(ctx).Error(err, "failed to prepare the resources of a claim", "claim.Namespace", claim.Namespace, "claim.Name", claim.Name)
 			claimResult.Err = err
 		} else {
 			claimResult.Devices = devices
@@ -170,18 +189,17 @@ func (d *Driver) HandleError(ctx context.Context, err error, msg string) {
 func (d *Driver) UnprepareResourceClaims(ctx context.Context, claims []kubeletplugin.NamespacedObject) (result map[types.UID]error, err error) {
 	result = make(map[types.UID]error)
 
+	// The devices themselves are released with the network namespace of the
+	// pod, which no longer exists when the kubelet unprepares its claims.
 	for _, claimRef := range claims {
-		uid := string(claimRef.UID)
-		err := d.nodeUnprepareResource(ctx, uid)
-		result[claimRef.UID] = err
+		d.podResourceStore.Delete(claimRef.UID)
+
+		klog.FromContext(ctx).Info("Unprepared claim", "claim.UID", claimRef.UID, "claim.Namespace", claimRef.Namespace, "claim.Name", claimRef.Name)
+
+		result[claimRef.UID] = nil
 	}
 
 	return result, nil
-}
-
-func (d *Driver) nodeUnprepareResource(_ context.Context, _ string) error {
-	// TODO
-	return nil
 }
 
 func (d *Driver) nodePrepareResource(ctx context.Context, claim *resourcev1.ResourceClaim) ([]kubeletplugin.Device, error) {
