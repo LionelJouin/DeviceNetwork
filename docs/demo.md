@@ -1,8 +1,8 @@
 # Demo
 
 This walks through deploying DeviceNetwork on a kind cluster, exposing a set of
-host interfaces as devices, and attaching pods to them as a Macvlan and as a
-raw HostDevice.
+host interfaces as devices, attaching pods to them as a Macvlan and as a
+raw HostDevice, and registering DeviceNetwork as a Multi-Network pod network.
 
 ## Prerequisites
 
@@ -98,6 +98,74 @@ counter. `demo-host-device` stays `Pending` because it needs the full `65536`
 units to guarantee exclusive access to `dummy0`, and only `65535` remain while
 `demo-macvlan`'s claim holds its share. It will get scheduled once the
 `macvlan` claim is released.
+
+## 6. Register DeviceNetwork as a Multi-Network pod network
+
+DeviceNetwork implements the Kubernetes
+[Multi-Network API](https://github.com/kubernetes-sigs/multi-network-api): a
+`DeviceNetwork` is a pod network, and every device it publishes carries the
+`multinetwork.networking.x-k8s.io/podNetworkKind` and
+`multinetwork.networking.x-k8s.io/podNetwork` attributes (see
+[Output C](#c---resourceslices-after-creating-the-devicenetwork)). A
+`PodNetworkKind` declares to the cluster which resource type stands behind
+that kind of pod network.
+
+### 6.1 Install the Multi-Network API and its controller
+
+Installs the `PodNetworkKind` CRD and the `multi-network-controller` deployment.
+
+```sh
+kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/multi-network-api/refs/heads/main/deployment/multinetwork.networking.x-k8s.io_podnetworkkinds.yaml
+kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/multi-network/refs/heads/main/deployment/multi-network-controller.yaml
+```
+
+### 6.2 Create the PodNetworkKind for DeviceNetwork
+
+The `PodNetworkKind` is named `devicenetwork-io-devicenetwork`, the value of
+the `podNetworkKind` attribute of the devices, and points to the
+`DeviceNetwork` resource type. The `ClusterRole` and its binding let the
+`multi-network-controller` read the `DeviceNetwork` resources, which it
+requires before it reports the `PodNetworkKind` as ready.
+
+```sh
+kubectl apply -f - <<EOF
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: multi-network-controller-devicenetwork-cluster-role
+rules:
+- apiGroups: ["devicenetwork.io"]
+  resources: ["devicenetworks"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: multi-network-controller-devicenetwork-role-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: multi-network-controller-devicenetwork-cluster-role
+subjects:
+- kind: ServiceAccount
+  name: multi-network-controller-service-account
+  namespace: default
+---
+apiVersion: multinetwork.networking.x-k8s.io/v1alpha1
+kind: PodNetworkKind
+metadata:
+  name: devicenetwork-io-devicenetwork
+spec:
+  implementationType:
+    group: devicenetwork.io
+    kind: DeviceNetwork
+EOF
+```
+
+See [Output E](#e---podnetworkkind-and-pod-networks): the `PodNetworkKind` has
+the `ImplementationTypeReady` condition, and the `DeviceNetwork` created in
+step 4 is listed as a pod network.
 
 ## Example output
 
@@ -379,4 +447,45 @@ $ kubectl get resourceclaim
 NAME                                                             STATE                AGE
 demo-host-device-5c7964ffdd-57rlr-my-network-host-device-4v9gh   pending              9s
 demo-macvlan-58b7bc847c-26gkz-my-network-macvlan-l7s94           allocated,reserved   113s
+```
+
+### E - PodNetworkKind and pod networks
+
+```sh
+$ kubectl get podnetworkkind
+NAME                             GROUP              KIND
+devicenetwork-io-devicenetwork   devicenetwork.io   DeviceNetwork
+```
+
+```yaml
+$ kubectl get podnetworkkind devicenetwork-io-devicenetwork -o yaml
+apiVersion: multinetwork.networking.x-k8s.io/v1alpha1
+kind: PodNetworkKind
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"multinetwork.networking.x-k8s.io/v1alpha1","kind":"PodNetworkKind","metadata":{"annotations":{},"name":"devicenetwork-io-devicenetwork"},"spec":{"implementationType":{"group":"devicenetwork.io","kind":"DeviceNetwork"}}}
+  creationTimestamp: "2026-12-10T18:00:50Z"
+  generation: 1
+  name: devicenetwork-io-devicenetwork
+  resourceVersion: "10416"
+  uid: f7e945bf-9a45-4647-8203-b6803159f220
+spec:
+  implementationType:
+    group: devicenetwork.io
+    kind: DeviceNetwork
+status:
+  conditions:
+  - lastTransitionTime: "2026-12-10T18:00:50Z"
+    message: ""
+    observedGeneration: 1
+    reason: Compliant
+    status: "True"
+    type: ImplementationTypeReady
+```
+
+```sh
+$ kubectl get podnetworks
+NAME         AGE
+my-network   102m
 ```
