@@ -38,7 +38,7 @@ E2E_DIR="${E2E_DIR:-${PROJECT_DIR}/_output/e2e}"
 # Alpine release of the VM. Its cloud image, its package repositories and the
 # container building the ionic modules all follow it.
 # renovate: datasource=docker depName=alpine
-ALPINE_RELEASE="${ALPINE_RELEASE:-3.24.4}"
+ALPINE_RELEASE="${ALPINE_RELEASE:-3.25.0}"
 ALPINE_VERSION="${ALPINE_RELEASE%.*}"
 # renovate: datasource=github-releases depName=k3s-io/k3s
 K3S_VERSION="${K3S_VERSION:-v1.37.3+k3s1}"
