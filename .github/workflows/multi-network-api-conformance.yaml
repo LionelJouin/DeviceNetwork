@@ -41,7 +41,7 @@ jobs:
         with:
           repository: kubernetes-sigs/multi-network
           # renovate: datasource=git-refs depName=kubernetes-sigs/multi-network packageName=https://github.com/kubernetes-sigs/multi-network branch=main
-          ref: bbfafc7bbe7e2a9e85853540fb217f646d770310
+          ref: 67bfb2d9eb4528ba3a602fba4ad6371be7870e81
           path: multi-network
 
       - name: Set up Go
