@@ -41,7 +41,7 @@ E2E_DIR="${E2E_DIR:-${PROJECT_DIR}/_output/e2e}"
 ALPINE_RELEASE="${ALPINE_RELEASE:-3.24.4}"
 ALPINE_VERSION="${ALPINE_RELEASE%.*}"
 # renovate: datasource=github-releases depName=k3s-io/k3s
-K3S_VERSION="${K3S_VERSION:-v1.37.3+k3s1}"
+K3S_VERSION="${K3S_VERSION:-v1.37.4+k3s1}"
 VM_MEMORY="${VM_MEMORY:-4096}"
 VM_CPUS="${VM_CPUS:-4}"
 SSH_PORT="${SSH_PORT:-2222}"
