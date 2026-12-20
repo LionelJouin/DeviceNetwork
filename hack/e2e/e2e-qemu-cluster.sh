@@ -72,7 +72,7 @@ KERNEL_PKG="${KERNEL_PKG:-linux-stable}"
 # Alpine's kernel does not ship the ionic drivers, so they are built in an
 # alpine container from the upstream sources matching the VM kernel (>= 6.18).
 # renovate: datasource=git-refs depName=ROCm/rocm-ernic packageName=https://github.com/ROCm/rocm-ernic branch=nightly
-ERNIC_COMMIT="bd902345b0f8f3863f535a0a09da9f21ce744737"
+ERNIC_COMMIT="25050e44e8f926d206cde6a0651d33bf54db5112"
 ERNIC_RELEASE_URL="https://github.com/ROCm/rocm-ernic/releases/download/nightly"
 ERNIC_DIR="${PROJECT_DIR}/_output/rocm-ernic/${ERNIC_COMMIT:0:7}"
 ERNIC_BIN="${ERNIC_DIR}/bin/rocm-ernic"
