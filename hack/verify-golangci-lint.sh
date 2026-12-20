@@ -21,7 +21,7 @@ set -o pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
 # renovate: datasource=docker depName=golangci/golangci-lint
-readonly VERSION="v2.15.0"
+readonly VERSION="v2.16.0"
 
 docker run --rm \
     -v "$(pwd):/app" \
