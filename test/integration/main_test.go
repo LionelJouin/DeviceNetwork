@@ -48,7 +48,7 @@ import (
 
 // kubernetesVersion is the version of the API server the tests run against.
 // renovate: datasource=github-releases depName=kubernetes-sigs/controller-tools extractVersion=^envtest-(?<version>.+)$
-const kubernetesVersion = "v1.37.0"
+const kubernetesVersion = "v1.38.0"
 
 // webhookName is the name the webhook of the project is registered under.
 const webhookName = "validate.devicenetwork.io"
